@@ -1,0 +1,188 @@
+import * as T from 'three'
+import { random, angleDiff } from './race.js'
+import * as art from './art.js'
+import { speedGuide } from './guide.js'
+import { formula } from './car.js'
+
+export function createScene(canvas, track) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false })
+  const scene = new T.Scene(),
+    camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 200)
+  const rng = random(track.seed)
+  function material(source, transparent = false, color = 0xffffff, opacity = 1) {
+    const map = new T.CanvasTexture(source)
+    map.colorSpace = T.SRGBColorSpace
+    map.wrapS = map.wrapT = T.RepeatWrapping
+    map.anisotropy = 4
+    return new T.MeshBasicMaterial({
+      map,
+      transparent,
+      color,
+      opacity,
+      side: T.DoubleSide,
+      depthWrite: !transparent,
+    })
+  }
+  function mesh(geo, mat, z) {
+    const m = new T.Mesh(geo, mat)
+    m.position.z = z
+    m.renderOrder = z
+    scene.add(m)
+    return m
+  }
+  const plane = new T.PlaneGeometry()
+  function decal(mat, x, y, w, h, z, a = 0) {
+    const obj = mesh(plane, mat, z)
+    obj.position.set(x, y, z)
+    obj.rotation.z = a
+    obj.scale.set(w, h, 1)
+    return obj
+  }
+  const lawn = material(art.grass())
+  lawn.map.repeat.set(80, 80)
+  decal(lawn, 0, 0, 2560, 2560, 0)
+  function ribbon(mat, offset, width, period, z) {
+    const pos = [],
+      uv = [],
+      tri = []
+    for (let i = 0; i <= track.pts.length; i++) {
+      const p = track.pts[i % track.pts.length]
+      for (let j = 0; j < 2; j++) {
+        const d = offset + width * (j - 0.5)
+        pos.push(p.x - Math.sin(p.a) * d, p.y + Math.cos(p.a) * d, 0)
+        uv.push((i === track.pts.length ? track.length : p.s) / period, j)
+      }
+      const k = i * 2
+      if (i) tri.push(k - 2, k, k + 1, k - 2, k + 1, k - 1)
+    }
+    const geo = new T.BufferGeometry()
+    geo.setIndex(tri)
+    geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+    geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+    mesh(geo, mat, z)
+  }
+  ribbon(material(art.asphalt()), 0, 22, 32, 0.1)
+  decal(material(art.grid(), true), 0, 0, 48, 16, 0.2)
+  const solid = (color, opacity = 1) =>
+    new T.MeshBasicMaterial({ color, opacity, transparent: opacity < 1, depthWrite: opacity === 1 })
+  const rail = material(art.wall())
+  const shade = solid(0x121322, 0.34)
+  for (const s of [-1, 1]) {
+    ribbon(shade, 14 * s - 0.52, 1.9, 10, 0.4)
+    ribbon(rail, 14 * s, 1.15, 16, 0.5)
+  }
+  const grandstand = material(art.stand()),
+    pit = material(art.pit())
+  for (let i = -2; i <= 2; i++) {
+    decal(shade, i * 32 + 1, 19.35, 32, 13, 0.21)
+    decal(grandstand, i * 32, 21, 32, 12, 0.3)
+    decal(pit, i * 32, -22.3, 32, 16, 0.25)
+  }
+  const sprites = []
+  for (let i = 0; i < 4; i++) sprites.push(material(art.tree(i), true))
+  const treeShadow = material(
+    art.paint(128, 128, (c) => {
+      const g = c.createRadialGradient(64, 64, 28, 64, 64, 63)
+      g.addColorStop(0, '#0e201ccc')
+      g.addColorStop(0.7, '#10231a90')
+      g.addColorStop(1, '#0d1b1900')
+      c.fillStyle = g
+      c.fillRect(0, 0, 128, 128)
+    }),
+    true,
+  )
+  // Group trees by texture so each group takes one draw call.
+  const trees = sprites.map(() => [])
+  for (const p of track.pts) {
+    if (rng() > 0.58 || (Math.abs(p.x) < 87 && Math.abs(p.y) < 18)) continue
+    const d = (rng() > 0.5 ? -1 : 1) * (21 + rng() * 37)
+    const x = p.x - Math.sin(p.a) * d,
+      y = p.y + Math.cos(p.a) * d
+    if (track.pts.some((q, i) => i % 8 === 0 && (q.x - x) ** 2 + (q.y - y) ** 2 < 20 ** 2)) continue
+    trees[Math.floor(rng() * 4)].push([x, y, 5 + rng() * 8])
+  }
+  function forest(mat, items, shadow) {
+    const batch = new T.InstancedMesh(plane, mat, items.length)
+    const temp = new T.Object3D()
+    items.forEach(([x, y, d], i) => {
+      temp.position.set(x + (shadow ? d * 0.19 : 0), y - (shadow ? d * 0.29 : 0), shadow ? 0.58 : 0.65)
+      temp.scale.setScalar(d * (shadow ? 1.18 : 1))
+      temp.updateMatrix()
+      batch.setMatrixAt(i, temp.matrix)
+    })
+    batch.renderOrder = shadow ? 0.58 : 0.65
+    scene.add(batch)
+  }
+  forest(treeShadow, trees.flat(), true)
+  sprites.forEach((s, i) => forest(s, trees[i], false))
+  const carArt = formula()
+  const shadow = decal(material(carArt, true, 0x060711, 0.66), 0, 0, 6.12, 2.7, 0.8)
+  const car = decal(material(carArt, true), 0, 0, 6, 2.6, 1)
+  const limits = speedGuide(track)
+  const chevron = material(
+    art.paint(128, 128, (c) => {
+      c.fillStyle = 'white'
+      c.fill(new Path2D('M26 2L66 2L109 64L66 126L26 126L68 64Z'))
+    }),
+    true,
+    0xffffff,
+    0.84,
+  )
+  const arrows = Array.from({ length: 20 }, () => decal(chevron.clone(), 0, 0, 2.1, 2.1, 0.7))
+  function updateGuide(run, enabled) {
+    const first = run ? Math.ceil((run.index + 4) / 6) * 6 : 0
+    arrows.forEach((arrow, i) => {
+      arrow.visible = Boolean(run && enabled)
+      if (!arrow.visible) return
+      const j = (first + i * 6) % track.pts.length,
+        p = track.pts[j]
+      arrow.position.set(p.x, p.y, 0.7)
+      arrow.rotation.z = p.a
+      const delta = limits[j] - run.v
+      arrow.material.color.setHex(delta < 0 ? 0xff382c : delta < 6 ? 0xffca36 : 0x55ffb0)
+      arrow.material.opacity = (delta > 6 ? 0.44 : 0.95) * Math.min(1, (20 - i) / 6)
+    })
+  }
+  let rotation = -0.49,
+    settled = 0
+  function resize() {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)
+  }
+  resize()
+  return function render(run, dt, guide) {
+    updateGuide(run, guide)
+    if (
+      Math.round(canvas.clientWidth * renderer.getPixelRatio()) !== canvas.width ||
+      Math.round(canvas.clientHeight * renderer.getPixelRatio()) !== canvas.height
+    )
+      resize()
+    const { x, y, a, v, step } = run || { x: -6.6, y: 0, a: 0, v: 0, step: 0 }
+    const t = Math.min(step / 143, 1),
+      blend = t * t * (3 - 2 * t)
+    const ratio = canvas.clientWidth / canvas.clientHeight
+    const near = Math.max(30, Math.min(38, 51 / ratio), 26 / ratio)
+    const far = (65 + v * 0.78) * Math.max(1, 0.67 / ratio)
+    const ended = run?.phase === 'invalid' || run?.phase === 'finish'
+    settled = ended ? Math.min(1, settled + dt * 1.7) : 0
+    const ease = settled * settled * (3 - 2 * settled)
+    const h = near + (far - near) * blend * (1 - ease * 0.65),
+      w = h * ratio
+    if (!run) rotation = -0.49
+    else if (t < 1) rotation = -0.49 + (-Math.PI / 2 + 0.49) * blend
+    else rotation += angleDiff(a - Math.PI / 2, rotation) * (1 - Math.exp(-dt * 5))
+    camera.left = -w / 2
+    camera.right = w / 2
+    camera.top = h / 2
+    camera.bottom = -h / 2
+    camera.updateProjectionMatrix()
+    camera.rotation.z = rotation
+    const look = h * ((0.205 - 0.31 * ease) * blend - 0.018 * (1 - blend))
+    camera.position.set(x - Math.sin(rotation) * look, y + Math.cos(rotation) * look, 80)
+    car.position.set(x, y, 1)
+    shadow.position.set(x + 0.13, y - 0.19, 0.8)
+    car.rotation.z = shadow.rotation.z = a
+    renderer.render(scene, camera)
+    return ended && settled < 1
+  }
+}
