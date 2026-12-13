@@ -1,7 +1,9 @@
 import * as T from 'three'
-import { random, angleDiff } from './race.js'
+import { random, angleDiff, clamp } from './race.js'
 import * as art from './art.js'
 import { speedGuide } from './guide.js'
+import * as props from './furniture.js'
+import { trackside, atDistance } from './trackside.js'
 import { formula } from './car.js'
 
 export function createScene(canvas, track) {
@@ -9,6 +11,7 @@ export function createScene(canvas, track) {
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 200)
   const rng = random(track.seed)
+  const { boards, bends, runoff, landmarks } = trackside(track)
   function material(source, transparent = false, color = 0xffffff, opacity = 1) {
     const map = new T.CanvasTexture(source)
     map.colorSpace = T.SRGBColorSpace
@@ -41,14 +44,14 @@ export function createScene(canvas, track) {
   const lawn = material(art.grass())
   lawn.map.repeat.set(80, 80)
   decal(lawn, 0, 0, 2560, 2560, 0)
-  function ribbon(mat, offset, width, period, z) {
+  function ribbon(mat, offset, width, period, z, shift) {
     const pos = [],
       uv = [],
       tri = []
     for (let i = 0; i <= track.pts.length; i++) {
       const p = track.pts[i % track.pts.length]
       for (let j = 0; j < 2; j++) {
-        const d = offset + width * (j - 0.5)
+        const d = offset + width * (j - 0.5) + (shift?.(i % track.pts.length, j) ?? 0)
         pos.push(p.x - Math.sin(p.a) * d, p.y + Math.cos(p.a) * d, 0)
         uv.push((i === track.pts.length ? track.length : p.s) / period, j)
       }
@@ -67,9 +70,12 @@ export function createScene(canvas, track) {
     new T.MeshBasicMaterial({ color, opacity, transparent: opacity < 1, depthWrite: opacity === 1 })
   const rail = material(art.wall())
   const shade = solid(0x121322, 0.34)
+  const gravel = material(props.gravel())
   for (const s of [-1, 1]) {
-    ribbon(shade, 14 * s - 0.52, 1.9, 10, 0.4)
-    ribbon(rail, 14 * s, 1.15, 16, 0.5)
+    const shift = (i) => s * runoff[s][i]
+    ribbon(gravel, 13.8 * s, 0, 13, 0.08, (i, j) => (j ? shift(i) : 0))
+    ribbon(shade, 14 * s - 0.52, 1.9, 10, 0.4, shift)
+    ribbon(rail, 14 * s, 1.15, 16, 0.5, shift)
   }
   const grandstand = material(art.stand()),
     pit = material(art.pit())
@@ -77,6 +83,19 @@ export function createScene(canvas, track) {
     decal(shade, i * 32 + 1, 19.35, 32, 13, 0.21)
     decal(grandstand, i * 32, 21, 32, 12, 0.3)
     decal(pit, i * 32, -22.3, 32, 16, 0.25)
+  }
+  // Reserve clearings before placing trees so every landmark remains visible.
+  const compounds = new Map()
+  for (const p of landmarks) {
+    const a = p.a + (p.side < 0 ? Math.PI : 0)
+    if (p.kind === 'stands') {
+      decal(shade, p.x + 1, p.y - 1.6, 29, 11, 0.24, a)
+      decal(grandstand, p.x, p.y, 29, 11, 0.3, a)
+    } else {
+      const k = p.kind + p.color
+      if (!compounds.has(k)) compounds.set(k, material(props.compound(p.kind, p.color), true))
+      decal(compounds.get(k), p.x, p.y, 24, 14, 0.32, a)
+    }
   }
   const sprites = []
   for (let i = 0; i < 4; i++) sprites.push(material(art.tree(i), true))
@@ -98,7 +117,15 @@ export function createScene(canvas, track) {
     const d = (rng() > 0.5 ? -1 : 1) * (21 + rng() * 37)
     const x = p.x - Math.sin(p.a) * d,
       y = p.y + Math.cos(p.a) * d
-    if (track.pts.some((q, i) => i % 8 === 0 && (q.x - x) ** 2 + (q.y - y) ** 2 < 20 ** 2)) continue
+    if (
+      track.pts.some(
+        (q, i) =>
+          i % 8 === 0 &&
+          (q.x - x) ** 2 + (q.y - y) ** 2 < (20 + Math.max(runoff[1][i], runoff[-1][i])) ** 2,
+      )
+    )
+      continue
+    if (landmarks.some((q) => (q.x - x) ** 2 + (q.y - y) ** 2 < 19 ** 2)) continue
     trees[Math.floor(rng() * 4)].push([x, y, 5 + rng() * 8])
   }
   function forest(mat, items, shadow) {
@@ -115,6 +142,44 @@ export function createScene(canvas, track) {
   }
   forest(treeShadow, trees.flat(), true)
   sprites.forEach((s, i) => forest(s, trees[i], false))
+  const signs = new Map([50, 100, 150, 200].map((n) => [n, material(props.marker(n), true)]))
+  const white = solid(0xfaf8ec),
+    yellow = solid(0xffcc14)
+  const markers = boards.map((p) => {
+    // A transverse paint mark remains at the measured point as the sign scales.
+    for (const side of [1, -1]) {
+      const mark = atDistance(track, p.s, side * 10.15)
+      decal(p.distance === 50 ? yellow : white, mark.x, mark.y, 0.53, 1.56, 0.31, p.a)
+    }
+    const sign = decal(signs.get(p.distance), 0, 0, 1, 1, 0.73, p.a - Math.PI / 2)
+    return { p, sign }
+  })
+  function sizeMarkers(metresPerPixel, racing) {
+    // Limit the apparent size at both ends of the moving camera's zoom.
+    const width = clamp(clamp(7 / metresPerPixel, 44, 76) * metresPerPixel, 3, 11)
+    for (const { p, sign } of markers) {
+      sign.visible = racing
+      const offset = p.side * (10.95 + width / 2)
+      sign.position.x = p.x - Math.sin(p.a) * offset
+      sign.position.y = p.y + Math.cos(p.a) * offset
+      sign.scale.set(width, width * 0.55, 1)
+    }
+  }
+  const bollards = material(props.apex(), true)
+  const direction = [-1, 1].map((s) => material(props.direction(s), true))
+  const skid = material(props.brakeMarks(), true)
+  for (const b of bends) {
+    // Drivers see the arrow just as the straight ends. The striped bollards
+    // pick out the inside of the corner, opposite the countdown boards.
+    const tip = atDistance(track, b.start, b.side * 13.85)
+    decal(direction[b.side === 1 ? 1 : 0], tip.x, tip.y, 5.6, 2.4, 0.72, tip.a - Math.PI / 2)
+    const apex = atDistance(track, b.apex, -b.side * 10.1)
+    decal(bollards, apex.x, apex.y, 1.47, 5.3, 0.51, apex.a - Math.PI / 2)
+    if (b.radius < 120) {
+      const entry = atDistance(track, b.start - 14, b.side * 3.2)
+      decal(skid, entry.x, entry.y, 4.1, 22, 0.23, entry.a - Math.PI / 2)
+    }
+  }
   const carArt = formula()
   const shadow = decal(material(carArt, true, 0x060711, 0.66), 0, 0, 6.12, 2.7, 0.8)
   const car = decal(material(carArt, true), 0, 0, 6, 2.6, 1)
@@ -171,6 +236,7 @@ export function createScene(canvas, track) {
     if (!run) rotation = -0.49
     else if (t < 1) rotation = -0.49 + (-Math.PI / 2 + 0.49) * blend
     else rotation += angleDiff(a - Math.PI / 2, rotation) * (1 - Math.exp(-dt * 5))
+    sizeMarkers(h / canvas.clientHeight, Boolean(run))
     camera.left = -w / 2
     camera.right = w / 2
     camera.top = h / 2

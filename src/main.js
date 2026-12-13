@@ -273,6 +273,7 @@ $('#help').onclick = () => {
   <p>Complete all three sectors in order. The white lines count as track. If all four wheels go beyond them, your lap is deleted.</p>
   <p>Purple means fastest on this track, green means a personal best, and yellow means no improvement. Sector records count only after a valid finish.</p>
   <label><input id="guide" type="checkbox" ${guide ? 'checked' : ''}> Show braking guide</label>
+  <p>Distance boards count down in metres to the bend. The yellow board marks 50 m. Black chevrons point into the turn, and orange bollards mark the apex.</p>
   <p>Green arrows mean you can accelerate. Ease off for yellow and brake for red. Follow the arrows in the direction of the lap.</p>
   ${live ? '<p>Anyone on this track can see your name and best time. When the green Live indicator is on, you will also see other drivers finish their laps.</p>' : ''}
   <p>Only your fastest valid lap per circuit counts. Edit your driver name below the leaderboard. Your driver ID is saved in this browser.</p>`)

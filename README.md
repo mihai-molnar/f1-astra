@@ -44,6 +44,8 @@ Open [localhost on port 5173](http://localhost:5173). Choose your name below the
 
 Touch controls appear during the lap on touchscreens. Open **?** to toggle the braking guide. The arrows change from green to yellow to red as your speed approaches and exceeds the recommended speed for each section of track.
 
+Trackside boards count down 200, 150, 100 and 50 metres to the start of a bend. Short approaches use only the distances that fit. Painted stripes on both verges line up with the signs, with the last 50 metres marked in yellow. Look for black chevrons at turn-in and orange bollards at the apex. These references stay visible when the driving guide is off. Scenery is consistent for everyone on a given seed.
+
 The car accelerates automatically from 80 metres before the line. Timing starts at the crossing. Stay within track limits and complete three sectors in order. White lines are included. A lap is deleted when all four tyre contact patches are outside. Each attempt has a five-minute limit.
 
 ## Server and development

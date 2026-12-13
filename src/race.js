@@ -56,6 +56,7 @@ export function circuit(seed, attempt = 0) {
       direction * ry * (1.12 + Math.sin(a) * r),
     ])
   }
+  const turns = []
   const pts = [],
     add = (x, y) => pts.push({ x, y })
   const blend = ([x, y], [u, v], t) => [x + (u - x) * t, y + (v - y) * t]
@@ -84,6 +85,7 @@ export function circuit(seed, attempt = 0) {
       b = blend(p, next, cut / len(next))
     line(end, a)
     const count = Math.ceil(Math.abs(delta) * radius)
+    turns.push({ start: pts.length, end: pts.length + count, radius, delta })
     const signed = radius * Math.sign(delta)
     for (let j = 0; j < count; j++) {
       const angle = entry + (delta * j) / count
@@ -116,7 +118,7 @@ export function circuit(seed, attempt = 0) {
         return circuit(seed, attempt + 1)
     }
   }
-  return { seed, name, pts, length }
+  return { seed, name, pts, length, turns }
 }
 export function newRun(track) {
   return {
