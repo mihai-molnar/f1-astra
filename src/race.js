@@ -213,7 +213,9 @@ export function tick(track, r, keys) {
     }
   }
 }
-export function verify(track, inputs) {
+// A partial replay must end on the exact step of the requested crossing.
+export function replay(track, inputs, count = 3) {
+  if (![1, 2, 3].includes(count)) return null
   if (!Array.isArray(inputs) || inputs.length > MAX_STEPS) return null
   const r = newRun(track)
   for (const pair of inputs) {
@@ -230,8 +232,12 @@ export function verify(track, inputs) {
       return null
     for (let i = 0; i < steps; i++) {
       if (r.phase === 'invalid' || r.phase === 'finish') return null
+      if (r.sectors.length === count) return null
       tick(track, r, mask)
     }
   }
-  return r.phase === 'finish' ? r.ms : null
+  return r.sectors.length === count ? r.sectors : null
+}
+export function verify(track, inputs) {
+  return replay(track, inputs)?.[2] ?? null
 }

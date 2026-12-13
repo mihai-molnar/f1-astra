@@ -16,6 +16,7 @@ import {
 } from 'lucide'
 import { circuit, seedPattern, newRun, tick, DT } from './race.js'
 import { challengeBoard } from './challenge.js'
+import { durations, formatSplit, splitColor } from './sectors.js'
 import { subscribe } from './live.js'
 import { createScene } from './scene.js'
 
@@ -111,21 +112,41 @@ function clock(ms) {
 }
 let board,
   request = 0
+async function requestBoard(body) {
+  const resp = await fetch(endpoint + '?seed=' + seed, {
+    headers: { 'X-Driver': token, 'Content-Type': 'application/json' },
+    method: body ? 'POST' : 'GET',
+    body: JSON.stringify(body),
+  })
+  const data = await resp.json()
+  if (!resp.ok) throw Error(data.error)
+  return data
+}
+function showRecords(records) {
+  const list = $('#splits')
+  list.replaceChildren()
+  $('#fastest').hidden = !records?.some(Boolean)
+  records?.forEach((best, i) => {
+    if (!best) return
+    const row = document.createElement('div')
+    const label = document.createElement('strong'),
+      driver = document.createElement('span'),
+      ms = document.createElement('b')
+    label.textContent = 'S' + (i + 1)
+    driver.textContent = best.name
+    ms.textContent = formatSplit(best.ms)
+    row.append(label, driver, ms)
+    list.append(row)
+  })
+}
 async function records(body) {
   const seq = ++request
   let data
   if (challenge) data = challenge.standings(name, body?.inputs)
-  else {
-    const resp = await fetch(endpoint + '?seed=' + seed, {
-      headers: { 'X-Driver': token, 'Content-Type': 'application/json' },
-      method: body ? 'POST' : 'GET',
-      body: JSON.stringify(body),
-    })
-    data = await resp.json()
-    if (!resp.ok) throw Error(data.error)
-  }
+  else data = await requestBoard(body)
   if (seq !== request) return
   board = data
+  showRecords(data.records)
   $('#pb').textContent = data.me ? clock(data.me.ms) : '–:––.–––'
   const ranks = $('#ranks')
   ranks.replaceChildren()
@@ -154,11 +175,15 @@ if (live) {
   let notice
   subscribe(endpoint, seed, refresh, (event) => {
     if (event.driver === board?.driver) return
-    refresh()
+    if (!event.sector) refresh()
     if (!event.ms) return
     const toast = $('#lapNotice')
     clearTimeout(notice)
-    toast.textContent = event.name + '  •  ' + clock(event.ms)
+    const purple = event.purple?.map((n) => 'S' + n).join(' ')
+    toast.classList.toggle('purple', Boolean(event.sector || purple))
+    toast.textContent = event.sector
+      ? event.name + '  •  Purple S' + event.sector + '  ' + formatSplit(event.ms) + '  (provisional)'
+      : event.name + '  •  ' + clock(event.ms) + (purple ? '  •  Purple ' + purple : '')
     toast.hidden = false
     notice = setTimeout(() => (toast.hidden = true), 4000)
   })
@@ -246,6 +271,7 @@ $('#help').onclick = () => {
   <p>Press Enter to start. The car accelerates automatically for 80 m. Hold ↑ or W as you cross the line to keep accelerating.</p>
   <p>Steer with ← → or A D. Brake with ↓ or S. Slow down before tight corners. Press R to retry.</p>
   <p>Complete all three sectors in order. The white lines count as track. If all four wheels go beyond them, your lap is deleted.</p>
+  <p>Purple means fastest on this track, green means a personal best, and yellow means no improvement. Sector records count only after a valid finish.</p>
   <label><input id="guide" type="checkbox" ${guide ? 'checked' : ''}> Show braking guide</label>
   <p>Green arrows mean you can accelerate. Ease off for yellow and brake for red. Follow the arrows in the direction of the lap.</p>
   ${live ? '<p>Anyone on this track can see your name and best time. When the green Live indicator is on, you will also see other drivers finish their laps.</p>' : ''}
@@ -298,6 +324,8 @@ const active = () => run?.phase === 'timed' || run?.phase === 'runup'
 const held = new Map()
 function start() {
   run = newRun(track)
+  run.colors = []
+  sectors.forEach((s) => (s.querySelector('b').textContent = ''))
   inputs = []
   accumulator = 0
   last = performance.now()
@@ -381,23 +409,25 @@ function hud() {
   $('#position').setAttribute('cx', mx(run?.x || 0))
   $('#position').setAttribute('cy', my(run?.y || 0))
   bars.forEach((b, i) => b.classList.toggle('lit', i < (run ? 6 + 10 * rpm : 3)))
-  sectors.forEach(
-    (s, i) =>
-      (s.className =
-        i < run?.sectors.length
-          ? 'done'
-          : run?.phase === 'timed' && i === run.sectors.length
-            ? 'current'
-            : ''),
-  )
+  sectors.forEach((s, i) => {
+    s.className =
+      run?.phase === 'invalid'
+        ? ''
+        : (run?.colors[i] ?? (run?.phase === 'timed' && i === run.sectors.length ? 'current' : ''))
+  })
   const n = run?.sectors.length
   const split = n > 0 && run.phase === 'timed' && run.ms - run.sectors[n - 1] < 1900
   if (!run && challenge && url.hash.startsWith('#lap=') && !challenge.opponent) return
   $('#announce').hidden = !(split || run?.phase === 'runup' || (run?.phase === 'timed' && run.ms < 850))
   $('#announce').textContent = run?.phase === 'runup' ? 'Rolling start  •  Hold ↑ to accelerate' : 'GO!'
-  if (split)
+  $('#announce').className = split ? run.colors[n - 1] : ''
+  if (split) {
+    const color = run.colors[n - 1]
+    const label =
+      color === 'purple' ? 'Fastest sector' : color === 'green' ? 'Personal best' : 'Sector time'
     $('#announce').textContent =
-      'Sector ' + n + '  •  ' + clock(run.sectors[n - 1] - (run.sectors[n - 2] || 0))
+      'S' + n + '  •  ' + formatSplit(durations(run.sectors).at(-1)) + '  •  ' + label
+  }
   if (gain) {
     engine.frequency.setTargetAtTime(130 + rpm * 160 + speed * 0.28, audio.currentTime, 0.04)
     gain.gain.setTargetAtTime(
@@ -409,6 +439,17 @@ function hud() {
 }
 let dirty = true
 window.addEventListener('resize', () => (dirty = true))
+function crossSector(i) {
+  const ms = durations(run.sectors)[i]
+  const color = splitColor(ms, board?.records?.[i]?.ms, board?.personal?.[i])
+  run.colors.push(color)
+  sectors[i].querySelector('b').textContent = formatSplit(ms)
+  // Capture inputs at the exact simulation step, even in a long animation frame.
+  // The full submission independently verifies all three splits on finish.
+  if (live && i < 2 && color === 'purple') {
+    requestBoard({ name, inputs, sector: i + 1 }).catch(() => {})
+  }
+}
 function frame(now) {
   const dt = Math.max(0, Math.min(0.25, (now - last) / 1000))
   last = now
@@ -420,7 +461,9 @@ function frame(now) {
       const prev = inputs.at(-1)
       if (prev && prev[0] === mask) prev[1]++
       else inputs.push([mask, 1])
+      const previous = run.sectors.length
       tick(track, run, mask)
+      if (run.sectors.length > previous) crossSector(previous)
       accumulator -= DT
     }
     if (!active()) finish()

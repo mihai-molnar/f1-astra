@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
-import { circuit, seedPattern, verify } from '../src/race.js'
+import { durations } from '../src/sectors.js'
+import { circuit, seedPattern, replay } from '../src/race.js'
 
 export default {
   async fetch(request, env) {
@@ -30,6 +31,11 @@ export default {
     const body = await request.json().catch(() => null)
     if (typeof body?.name !== 'string' || !body.name.trim() || body.name.length > 16)
       return json(400, { error: 'Invalid name' })
+    if (body.sector !== undefined) {
+      if (![1, 2].includes(body.sector)) return json(400, { error: 'Invalid sector' })
+      const ok = await room.split(seed, id, body.name.trim(), body.inputs, body.sector)
+      return ok ? json(200, { ok }) : json(422, { error: 'Invalid split' })
+    }
     const result = await room.submit(seed, id, body.name.trim(), body.inputs)
     return result ? json(200, result) : json(422, { error: 'Lap could not be verified' })
   },
@@ -43,6 +49,10 @@ export class TrackBoard extends DurableObject {
       'CREATE TABLE IF NOT EXISTS best(id TEXT PRIMARY KEY, name TEXT NOT NULL, ms INTEGER NOT NULL)',
     )
     this.sql.exec('CREATE INDEX IF NOT EXISTS laps ON best(ms)')
+    this.sql.exec(
+      'CREATE TABLE IF NOT EXISTS sectors(id TEXT, sector INTEGER, ms INTEGER, PRIMARY KEY(id,sector))',
+    )
+    this.sql.exec('CREATE INDEX IF NOT EXISTS splits ON sectors(sector,ms)')
   }
   fetch() {
     const [client, server] = Object.values(new WebSocketPair())
@@ -68,17 +78,59 @@ export class TrackBoard extends DurableObject {
         )
         .toArray()[0]
     }
-    return { rows, me, driver: id.slice(0, 20) }
+    const records = this.records()
+    const personal = this.sql
+      .exec('SELECT ms FROM sectors WHERE id=? ORDER BY sector', id)
+      .toArray()
+      .map((r) => r.ms)
+    return { rows, me, driver: id.slice(0, 20), records, personal }
+  }
+  records() {
+    return [1, 2, 3].map(
+      (sector) =>
+        this.sql
+          .exec(
+            `SELECT best.name,s.ms FROM sectors s JOIN best USING(id)
+      WHERE sector=? ORDER BY s.ms,s.rowid LIMIT 1`,
+            sector,
+          )
+          .toArray()[0] ?? null,
+    )
+  }
+  split(seed, id, name, inputs, sector) {
+    this.track ??= circuit(seed)
+    const crossings = replay(this.track, inputs, sector)
+    if (!crossings) return false
+    const ms = durations(crossings).at(-1)
+    const best = this.sql
+      .exec('SELECT ms FROM sectors WHERE sector=? ORDER BY ms LIMIT 1', sector)
+      .toArray()[0]
+    // Announce now, but commit only after validating the entire lap.
+    if (!best || ms < best.ms) this.broadcast({ driver: id.slice(0, 20), name, sector, ms })
+    return true
   }
   submit(seed, id, name, inputs) {
     let ms
+    const purple = []
     if (inputs === undefined) {
       const update = this.sql.exec('UPDATE best SET name=? WHERE id=? AND name<>?', name, id, name)
       if (!update.rowsWritten) return this.standings(id)
     } else {
       this.track ??= circuit(seed)
-      ms = verify(this.track, inputs)
-      if (!ms) return null
+      const crossings = replay(this.track, inputs)
+      if (!crossings) return null
+      ms = crossings[2]
+      const old = this.records()
+      durations(crossings).forEach((time, i) => {
+        if (!old[i] || time < old[i].ms) purple.push(i + 1)
+        this.sql.exec(
+          `INSERT INTO sectors VALUES(?,?,?) ON CONFLICT(id,sector)
+          DO UPDATE SET ms=excluded.ms,rowid=excluded.rowid WHERE excluded.ms<ms`,
+          id,
+          i + 1,
+          time,
+        )
+      })
       this.sql.exec(
         `INSERT INTO best VALUES(?,?,?) ON CONFLICT(id)
         DO UPDATE SET name=excluded.name,ms=min(ms,excluded.ms)`,
@@ -88,7 +140,11 @@ export class TrackBoard extends DurableObject {
       )
     }
     const board = this.standings(id)
-    const event = JSON.stringify({ driver: board.driver, name, ms })
+    this.broadcast({ driver: board.driver, name, ms, purple })
+    return board
+  }
+  broadcast(data) {
+    const event = JSON.stringify(data)
     for (const ws of this.ctx.getWebSockets()) {
       try {
         ws.send(event)
@@ -96,6 +152,5 @@ export class TrackBoard extends DurableObject {
         /* Disconnected browser. */
       }
     }
-    return board
   }
 }

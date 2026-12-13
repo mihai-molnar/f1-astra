@@ -8,11 +8,13 @@ A top-down Three.js time trial with generated circuits and a shared SQLite leade
 
 Select **Share track** and send the link to a friend. Everyone on that seed sees the same leaderboard. A green **Live** indicator means the browser is connected. Each valid finish sends the driver's name and time to the other browsers on that track, even when it does not improve the standings. The board keeps each driver's fastest lap. Names and times are public to anyone with the seed.
 
+**Sector timing** compares each split against all valid laps on the same circuit. Purple marks a new track record, green a new personal best, and yellow a split that did not improve your best. A slower lap can still win a sector. The server verifies the controls up to each potential purple split in S1 and S2 and broadcasts a provisional notification. Only a verified finish saves sector records. Earlier lap totals remain on the leaderboard, but have no stored splits.
+
 Legacy links containing `#lap=` still open the original browser-only replay challenge. Open the seed without the fragment to join the live board. Local records are not automatically published.
 
 ## Live deployment
 
-Cloudflare serves the API and a read-only WebSocket stream at `https://astra-live-board.f1-astra.workers.dev/api/board`. Each track uses a separate SQLite-backed Durable Object. The server verifies submitted controls and stores a per-track driver identifier, name and fastest time. Driver tokens are sent in HTTPS headers and never broadcast.
+Cloudflare serves the API and a read-only WebSocket stream at `https://astra-live-board.f1-astra.workers.dev/api/board`. Each track uses a separate SQLite-backed Durable Object. The server verifies submitted controls and stores a per-track driver identifier, name, fastest lap and personal best for each sector. Driver tokens are sent in HTTPS headers and never broadcast.
 
 - Pushes to `main` test and deploy the client to GitHub Pages. The public GitHub Actions variable `VITE_BOARD_URL` supplies the API URL. Omit it for a browser-only build. Never put credentials in this variable.
 - Run `npx wrangler deploy` after Worker or shared simulation changes. The Worker uses the origin configured in `wrangler.jsonc`. Keep the simulation consistent across both deployments.

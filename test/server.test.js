@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { durations } from '../src/sectors.js'
 import { drive } from './driver.js'
 import { circuit } from '../src/race.js'
 
@@ -31,5 +32,27 @@ test('two drivers share a leaderboard, only best times count, other seeds are in
   assert.equal(shared.rows.length, 2)
   assert.equal(shared.rows[0].name, 'Driver a')
   assert.equal(shared.me.ms, slow.run.ms)
-  assert.equal((await send('a', null, 'SEED00')).rows.length, 0)
+  const empty = await send('a', null, 'SEED00')
+  assert.equal(empty.rows.length, 0)
+  assert.deepEqual(empty.records, [null, null, null])
+  assert.deepEqual(shared.personal, durations(slow.run.sectors))
+  assert.deepEqual(
+    shared.records.map((r) => r.ms),
+    durations(fast.run.sectors),
+  )
+
+  // This circuit has a pair of lines where the slower lap wins sector three.
+  const quick = drive(track, 1.07),
+    lastSector = drive(track, 1.06)
+  await send('a', quick.inputs)
+  const result = await send('b', lastSector.inputs)
+  assert.equal(result.me.pos, 2)
+  assert.deepEqual(
+    result.records.map((r) => r.name),
+    ['Driver a', 'Driver a', 'Driver b'],
+  )
+  const same = await send('a', lastSector.inputs)
+  assert.equal(same.me.ms, quick.run.ms)
+  assert.equal(same.personal[2], durations(lastSector.run.sectors)[2])
+  assert.deepEqual(same.records, result.records)
 })

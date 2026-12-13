@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import { encodeLap } from '../src/challenge.js'
 import { drive } from '../test/driver.js'
+import { durations, formatSplit } from '../src/sectors.js'
 import { circuit } from '../src/race.js'
 
 const live = process.argv.includes('--live')
@@ -47,7 +48,17 @@ try {
     await page.keyboard.press('Escape')
     return page
   }
-  async function race(page, pace) {
+  async function race(page, pace, observer) {
+    if (observer) {
+      await page.exposeFunction('checkLiveSector', async (n) => {
+        await observer
+          .locator('#lapNotice.purple')
+          .filter({ hasText: 'Purple S' + n })
+          .waitFor({ timeout: 5000 })
+        assert.equal(await observer.locator('#splits>div').count(), 0)
+        assert.equal(await observer.locator('.rank').count(), 0)
+      })
+    }
     const { inputs, run } = drive(circuit(seed), pace)
     assert.equal(run.phase, 'finish')
     // Run the real browser update loop with repeatable 50 ms keyboard samples.
@@ -61,20 +72,37 @@ try {
       }
       await new Promise((resolve) => raf(resolve))
       document.querySelector('#start').click()
+      let seen = 0
       for (const [keys, steps] of samples) {
         ;['KeyW', 'KeyS', 'KeyA', 'KeyD'].forEach((code, i) =>
           window.dispatchEvent(new KeyboardEvent(keys & (1 << i) ? 'keydown' : 'keyup', { code })),
         )
         time += (steps * 1000) / 120
         callback(time + 0.0001)
+        if (
+          window.checkLiveSector &&
+          seen < 2 &&
+          document.querySelectorAll('.sectors .purple').length > seen
+        )
+          await window.checkLiveSector(++seen)
       }
+      if (window.checkLiveSector && seen !== 2) throw Error('Missing live sectors')
       window.requestAnimationFrame = raf
       raf(callback)
     }, inputs)
     await page.locator('#reason').filter({ hasText: 'New personal best!' }).waitFor({ timeout: 8000 })
   }
   const a = await visit(base + '/?seed=' + seed, 'Andrea')
-  await race(a, 1)
+  const observer = live ? await visit(a.url(), 'Alex') : null
+  await race(a, 1, observer)
+  assert.equal(await a.locator('.sectors .purple').count(), 3)
+  const expected = durations(drive(circuit(seed)).run.sectors).map(formatSplit)
+  assert.deepEqual(await a.locator('#splits b').allTextContents(), expected)
+  if (observer) {
+    await observer.locator('#splits b').nth(2).waitFor()
+    assert.deepEqual(await observer.locator('#splits b').allTextContents(), expected)
+    console.log('S1 and S2 received before the finish. All three sector records confirmed.')
+  }
   async function shared(page) {
     await page.locator('#share').click()
     const link = await page.locator('#content input').inputValue()
@@ -82,8 +110,9 @@ try {
     await page.keyboard.press('Escape')
     return link
   }
-  const b = await visit(pages && !live ? await shared(a) : a.url(), 'Alex')
+  const b = observer ?? (await visit(pages ? await shared(a) : a.url(), 'Alex'))
   await race(b, 0.86)
+  if (process.env.ASTRA_SCREENSHOT) await b.screenshot({ path: process.env.ASTRA_SCREENSHOT })
   assert.deepEqual(await b.locator('.rank span').allTextContents(), ['Andrea', 'Alex'])
   if (live) {
     await a
@@ -93,10 +122,12 @@ try {
     await a.waitForSelector('.rank:nth-child(2)', { timeout: 4000 })
     await a.reload()
     await a.waitForSelector('#live.online')
+    await a.locator('#splits b').nth(2).waitFor()
+    assert.deepEqual(await a.locator('#splits b').allTextContents(), expected)
     const oldURL =
       base + '/?seed=' + seed + '#lap=' + encodeLap('Past driver', drive(circuit(seed)).inputs)
     await b.goto(oldURL)
-    await b.getByText('Past driver').waitFor({ timeout: 5000 })
+    await b.locator('#ranks').getByText('Past driver').waitFor({ timeout: 5000 })
     await b.locator('#join').click()
     await b.waitForSelector('#live.online')
     await b.waitForSelector('.rank:nth-child(2)')

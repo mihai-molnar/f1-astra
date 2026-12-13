@@ -224,7 +224,8 @@ aside {
   padding-top: 6px;
   border-top: 4px solid #51535b;
 }
-.sectors .done {
+.sectors .green,
+#announce.green {
   border-color: #5debaf;
   color: #5debaf;
 }
@@ -615,7 +616,6 @@ dialog .light {
   .divider,
   #new span,
   .trackHeading svg,
-  .sectors,
   .best,
   .meta,
   .keys {
@@ -815,4 +815,100 @@ dialog label {
   border-radius: 0;
   font-size: 12px;
   padding: 0 6px;
+}
+.sectors .purple,
+#announce.purple,
+#lapNotice.purple {
+  border-color: #bd72ff;
+  color: #d5a3ff;
+}
+.sectors .yellow,
+#announce.yellow {
+  border-color: #ffcf56;
+  color: #ffcf56;
+}
+.sectors b {
+  display: block;
+  font: 700 16px Rajdhani;
+  line-height: 1.15;
+}
+#fastest {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+#fastest .eyebrow {
+  font-size: 10px;
+  margin-bottom: 6px;
+}
+#splits > div {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  gap: 10px;
+  line-height: 1.6;
+}
+#splits strong,
+#splits b {
+  color: #d5a3ff;
+}
+#splits b {
+  margin-left: auto;
+  font: 700 17px Rajdhani;
+}
+#splits span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#lapNotice {
+  max-width: calc(100% - 24px);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 670px), (max-height: 535px) {
+  .sectors {
+    margin-top: 5px;
+    font-size: 10px;
+  }
+  .sectors span {
+    padding-top: 2px;
+  }
+  .sectors b {
+    font-size: 13px;
+  }
+  #fastest {
+    padding-top: 7px;
+    margin-top: 8px;
+  }
+  #fastest .eyebrow {
+    font-size: 9px;
+    letter-spacing: 1px;
+  }
+  #splits > div {
+    font-size: 10px;
+    gap: 5px;
+  }
+  #splits b {
+    font-size: 13px;
+  }
+  .running #fastest {
+    display: none;
+  }
+}
+@media (max-height: 535px) {
+  #fastest {
+    display: none;
+  }
+  .running #telemetry {
+    top: 116px;
+  }
+}
+@media (max-width: 670px) and (min-height: 536px) {
+  #announce {
+    top: 128px;
+  }
+  .running #lapNotice {
+    bottom: auto;
+    top: 172px;
+  }
 }

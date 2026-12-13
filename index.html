@@ -43,8 +43,14 @@
       <section id="timing" class="panel">
         <div class="eyebrow"><span class="dot"></span><span id="status">Lap time</span></div>
         <div id="clock">0:00.000</div>
-        <div class="sectors"><span>S1</span><span>S2</span><span>S3</span></div>
+        <div class="sectors">
+          <span>S1<b></b></span><span>S2<b></b></span><span>S3<b></b></span>
+        </div>
         <div class="best"><i data-lucide="timer"></i>Personal best <b id="pb">–:––.–––</b></div>
+        <div id="fastest" hidden>
+          <div class="eyebrow">Fastest sectors</div>
+          <div id="splits"></div>
+        </div>
       </section>
       <aside>
         <section class="panel map">

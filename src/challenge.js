@@ -1,4 +1,5 @@
-import { MAX_STEPS, verify } from './race.js'
+import { durations } from './sectors.js'
+import { MAX_STEPS, replay, verify } from './race.js'
 
 // One nibble for the controls, the other for the duration. Long runs
 // use a variable-length extension. Keep the replay in the URL fragment.
@@ -58,6 +59,11 @@ export function challengeBoard(track, hash) {
   const key = 'astra:lap:' + track.seed
   let best = decodeLap(track, localStorage.getItem(key))
   const opponent = decodeLap(track, hash.slice(5))
+  const rival = opponent && durations(replay(track, opponent.inputs))
+  const splitsKey = key + ':splits'
+  let personal =
+    JSON.parse(localStorage.getItem(splitsKey) || 'null') ??
+    (best ? durations(replay(track, best.inputs)) : [])
   return {
     opponent,
     share(name) {
@@ -65,8 +71,11 @@ export function challengeBoard(track, hash) {
     },
     standings(name, inputs) {
       if (inputs) {
-        const ms = verify(track, inputs)
-        if (!ms) throw Error('Invalid lap')
+        const crossings = replay(track, inputs)
+        if (!crossings) throw Error('Invalid lap')
+        const ms = crossings[2]
+        personal = durations(crossings).map((value, i) => Math.min(value, personal[i] ?? Infinity))
+        localStorage.setItem(splitsKey, JSON.stringify(personal))
         if (!best || ms < best.ms) {
           localStorage.setItem(key, encodeLap(name, inputs))
           best = { ms, inputs }
@@ -77,7 +86,11 @@ export function challengeBoard(track, hash) {
       if (opponent) rows.push({ name: opponent.name, ms: opponent.ms, mine: false })
       rows.sort((a, b) => a.ms - b.ms)
       rows.forEach((row, i) => (row.pos = i + 1))
-      return { rows, me: rows.find((row) => row.mine) }
+      const records = [0, 1, 2].map((i) => {
+        if (rival && rival[i] < (personal[i] ?? Infinity)) return { ms: rival[i], name: opponent.name }
+        return personal[i] ? { name, ms: personal[i] } : null
+      })
+      return { rows, me: rows.find((row) => row.mine), records, personal }
     },
   }
 }

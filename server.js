@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { circuit, seedPattern, verify } from './src/race.js'
+import { durations } from './src/sectors.js'
+import { circuit, seedPattern, replay } from './src/race.js'
 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
 const port = Number(process.env.PORT || 5173)
@@ -18,7 +19,16 @@ mkdirSync('data', { recursive: true })
 const db = new DatabaseSync(process.env.ASTRA_DB || 'data/astra.sqlite')
 db.exec(`CREATE TABLE IF NOT EXISTS drivers (id TEXT PRIMARY KEY, name TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS best (seed TEXT, id TEXT, ms INTEGER, PRIMARY KEY(seed,id));
+  CREATE TABLE IF NOT EXISTS splits(seed TEXT,id TEXT,sector INTEGER,ms INTEGER,PRIMARY KEY(seed,id,sector));
+  CREATE INDEX IF NOT EXISTS sector_records ON splits(seed,sector,ms);
   CREATE INDEX IF NOT EXISTS records ON best(seed,ms)`)
+const saveSplit = db.prepare(
+  'INSERT INTO splits VALUES(?,?,?,?) ON CONFLICT(seed,id,sector) DO UPDATE SET ms=excluded.ms,rowid=excluded.rowid WHERE excluded.ms<ms',
+)
+const fastest = db.prepare(
+  'SELECT name,ms FROM splits JOIN drivers USING(id) WHERE seed=? AND sector=? ORDER BY ms,splits.rowid LIMIT 1',
+)
+const personal = db.prepare('SELECT ms FROM splits WHERE seed=? AND id=? ORDER BY sector')
 const board =
   db.prepare(`SELECT row_number() OVER (ORDER BY ms, best.rowid) AS pos, name,ms,best.id=? AS mine
   FROM best JOIN drivers USING(id) WHERE seed=? ORDER BY ms,best.rowid`)
@@ -55,15 +65,18 @@ async function api(req, res, url) {
     if (typeof name !== 'string' || !name.trim() || name.length > 16)
       return json(res, 400, { error: 'Invalid driver name' })
     if (inputs !== undefined) {
-      const ms = verify(circuit(seed), inputs)
-      if (!ms) return json(res, 422, { error: 'Lap could not be verified' })
-      save.run(seed, id, ms)
+      const crossings = replay(circuit(seed), inputs)
+      if (!crossings) return json(res, 422, { error: 'Lap could not be verified' })
+      save.run(seed, id, crossings[2])
+      durations(crossings).forEach((ms, i) => saveSplit.run(seed, id, i + 1, ms))
     }
     rename.run(id, name.trim())
   }
   const rows = board.all(id, seed)
   json(res, 200, {
     rows: rows.slice(0, 10),
+    records: [1, 2, 3].map((i) => fastest.get(seed, i) ?? null),
+    personal: personal.all(seed, id).map((r) => r.ms),
     me: rows.find((r) => r.mine),
     ip: /^(localhost|127\.0\.0\.1)(:|$)/.test(req.headers.host) ? ip : undefined,
   })
