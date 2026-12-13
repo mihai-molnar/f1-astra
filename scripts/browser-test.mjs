@@ -3,17 +3,22 @@ import { preview } from 'vite'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
+import { encodeLap } from '../src/challenge.js'
 import { drive } from '../test/driver.js'
 import { circuit } from '../src/race.js'
 
-const pages = process.argv.includes('--pages')
+const live = process.argv.includes('--live')
+const pages = live || process.argv.includes('--pages')
+const seed = live
+  ? process.env.TEST_SEED || Math.random().toString(36).slice(2, 8).toUpperCase()
+  : 'ADR638'
 const previewServer =
   pages &&
   !process.env.TEST_SITE &&
   (await preview({
     base: '/f1-astra/',
     build: { outDir: 'dist-pages' },
-    preview: { port: 0, host: '127.0.0.1' },
+    preview: { port: live ? 4173 : 0, strictPort: true, host: '127.0.0.1' },
   }))
 const server =
   !pages &&
@@ -32,17 +37,18 @@ try {
     const page = await browser.newPage({ viewport: { width: 980, height: 650 } })
     page.on('pageerror', (err) => errors.push(err.message))
     await page.goto(url)
+    if (live) await page.waitForSelector('#live.online', { timeout: 12000 })
     await page.locator('#driver').click()
     await page.locator('#edit input').fill(name)
     await page.locator('#edit button').click()
     await page.locator('#share').click()
     const link = new URL(await page.locator('#content input').inputValue())
-    assert.equal(link.search, '?seed=ADR638')
+    assert.equal(link.search, '?seed=' + seed)
     await page.keyboard.press('Escape')
     return page
   }
   async function race(page, pace) {
-    const { inputs, run } = drive(circuit('ADR638'), pace)
+    const { inputs, run } = drive(circuit(seed), pace)
     assert.equal(run.phase, 'finish')
     // Run the real browser update loop with repeatable 50 ms keyboard samples.
     await page.evaluate(async (samples) => {
@@ -67,7 +73,7 @@ try {
     }, inputs)
     await page.locator('#reason').filter({ hasText: 'New personal best!' }).waitFor({ timeout: 8000 })
   }
-  const a = await visit(base + '/?seed=ADR638', 'Andrea')
+  const a = await visit(base + '/?seed=' + seed, 'Andrea')
   await race(a, 1)
   async function shared(page) {
     await page.locator('#share').click()
@@ -76,15 +82,31 @@ try {
     await page.keyboard.press('Escape')
     return link
   }
-  const b = await visit(pages ? await shared(a) : a.url(), 'Alex')
+  const b = await visit(pages && !live ? await shared(a) : a.url(), 'Alex')
   await race(b, 0.86)
   assert.deepEqual(await b.locator('.rank span').allTextContents(), ['Andrea', 'Alex'])
-  if (pages) await a.goto(await shared(b))
+  if (live) {
+    await a
+      .locator('#lapNotice')
+      .filter({ hasText: 'Alex' })
+      .waitFor({ state: 'visible', timeout: 4000 })
+    await a.waitForSelector('.rank:nth-child(2)', { timeout: 4000 })
+    await a.reload()
+    await a.waitForSelector('#live.online')
+    const oldURL =
+      base + '/?seed=' + seed + '#lap=' + encodeLap('Past driver', drive(circuit(seed)).inputs)
+    await b.goto(oldURL)
+    await b.getByText('Past driver').waitFor({ timeout: 5000 })
+    await b.locator('#join').click()
+    await b.waitForSelector('#live.online')
+    await b.waitForSelector('.rank:nth-child(2)')
+    console.log('Second lap was pushed to the first browser without reloading.')
+  } else if (pages) await a.goto(await shared(b))
   else await a.reload()
   await a.waitForSelector('.rank:nth-child(2)')
   assert.deepEqual(await a.locator('.mine span').allTextContents(), ['Andrea'])
   await a.locator('#new').click()
-  await a.waitForURL((u) => u.search !== '?seed=ADR638')
+  await a.waitForURL((u) => u.search !== '?seed=' + seed)
   await a.waitForSelector('.empty')
   await a.keyboard.press('Enter')
   await a.keyboard.down('ArrowLeft')

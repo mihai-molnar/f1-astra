@@ -1,0 +1,14 @@
+{
+  "name": "astra-live-board",
+  "main": "worker/board.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "GAME_ORIGIN": "https://mihai-molnar.github.io",
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "TRACKS", "class_name": "TrackBoard" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TrackBoard"] }],
+}

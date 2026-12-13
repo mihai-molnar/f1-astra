@@ -16,6 +16,7 @@ import {
 } from 'lucide'
 import { circuit, seedPattern, newRun, tick, DT } from './race.js'
 import { challengeBoard } from './challenge.js'
+import { subscribe } from './live.js'
 import { createScene } from './scene.js'
 
 const $ = (s) => document.querySelector(s)
@@ -52,14 +53,24 @@ history.replaceState(null, '', url)
 let guide = localStorage.astraGuide !== 'false'
 const track = circuit(seed)
 const endpoint = import.meta.env.MODE === 'pages' ? import.meta.env.VITE_BOARD_URL : '/api/board'
-const challenge = endpoint ? null : challengeBoard(track, url.hash)
+// Preserve historical replay links without uploading someone else's lap.
+const legacy = url.hash.startsWith('#lap=') && import.meta.env.MODE === 'pages'
+const challenge = endpoint && !legacy ? null : challengeBoard(track, url.hash)
+const live = !challenge && import.meta.env.MODE === 'pages'
+if (import.meta.env.MODE === 'pages') window.addEventListener('hashchange', () => location.reload())
 if (challenge) {
   $('.boardTitle').lastChild.textContent = challenge.opponent ? 'Lap challenge' : 'Local times'
+  if (legacy && endpoint) {
+    const join = document.createElement('button')
+    join.textContent = 'Join live leaderboard'
+    join.id = 'join'
+    join.onclick = () => location.assign('?seed=' + seed)
+    $('.board').append(join)
+  }
   if (url.hash.startsWith('#lap=') && !challenge.opponent) {
     $('#announce').textContent = 'Invalid replay. The track is still playable.'
     $('#announce').hidden = false
   }
-  window.addEventListener('hashchange', () => location.reload())
 }
 const token = (localStorage.astraToken ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
   n.toString(16).padStart(2, '0'),
@@ -139,9 +150,23 @@ function refresh() {
   records().catch(() => ($('#ranks').textContent = 'Leaderboard offline'))
 }
 refresh()
-setInterval(() => {
-  if (!challenge && !active() && !document.hidden) refresh()
-}, 12000)
+if (live) {
+  let notice
+  subscribe(endpoint, seed, refresh, (event) => {
+    if (event.driver === board?.driver) return
+    refresh()
+    if (!event.ms) return
+    const toast = $('#lapNotice')
+    clearTimeout(notice)
+    toast.textContent = event.name + '  •  ' + clock(event.ms)
+    toast.hidden = false
+    notice = setTimeout(() => (toast.hidden = true), 4000)
+  })
+} else if (!challenge) {
+  setInterval(() => {
+    if (!active() && !document.hidden) refresh()
+  }, 12000)
+}
 function open(content) {
   $('#content').innerHTML = content
   dialog.showModal()
@@ -169,13 +194,17 @@ $('#driver').onclick = () => {
 }
 $('#share').onclick = () => {
   const link = new URL(url)
-  if (challenge) link.hash = challenge.share(name)
-  const description = challenge
-    ? link.hash
-      ? 'This link includes your driver name and best lap replay. Your friend can race your time and send their own link back.'
-      : 'Your friend will get the same track. Best times stay in each browser. Finish a lap to include your time in the link.'
-    : 'Race the same circuit and compare your best times on a shared leaderboard.'
-  const local = !challenge && ['localhost', '127.0.0.1'].includes(link.hostname)
+  if (legacy && endpoint) link.hash = ''
+  else if (challenge) link.hash = challenge.share(name)
+  const description =
+    legacy && endpoint
+      ? 'This link opens the live leaderboard for this circuit. Past replay challenges stay separate.'
+      : challenge
+        ? link.hash
+          ? 'This link includes your driver name and best lap replay. Your friend can race your time and send their own link back.'
+          : 'Your friend will get the same track. Best times stay in each browser. Finish a lap to include your time in the link.'
+        : 'Race the same circuit and compare your best times on a shared leaderboard.'
+  const local = !live && !challenge && ['localhost', '127.0.0.1'].includes(link.hostname)
   if (local && board?.ip) link.hostname = board.ip
   open(
     '<h2>Share ' +
@@ -219,6 +248,7 @@ $('#help').onclick = () => {
   <p>Complete all three sectors in order. The white lines count as track. If all four wheels go beyond them, your lap is deleted.</p>
   <label><input id="guide" type="checkbox" ${guide ? 'checked' : ''}> Show braking guide</label>
   <p>Green arrows mean you can accelerate. Ease off for yellow and brake for red. Follow the arrows in the direction of the lap.</p>
+  ${live ? '<p>Anyone on this track can see your name and best time. When the green Live indicator is on, you will also see other drivers finish their laps.</p>' : ''}
   <p>Only your fastest valid lap per circuit counts. Edit your driver name below the leaderboard. Your driver ID is saved in this browser.</p>`)
   $('#guide').onchange = (e) => {
     guide = e.target.checked

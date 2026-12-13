@@ -8,9 +8,10 @@
     "start": "node server.js",
     "build": "vite build",
     "test:browser": "npm run build && node scripts/browser-test.mjs",
-    "format": "prettier --write src test scripts server.js index.html",
+    "format": "prettier --write src test scripts worker server.js index.html wrangler.jsonc",
     "build:pages": "vite build --mode pages --base /f1-astra/ --outDir dist-pages",
-    "test:pages": "npm run build:pages && node scripts/browser-test.mjs --pages"
+    "test:pages": "npm run build:pages && node scripts/browser-test.mjs --pages",
+    "test:live": "VITE_BOARD_URL=http://127.0.0.1:8793/api/board npm run build:pages && node scripts/browser-test.mjs --live"
   },
   "keywords": [],
   "author": "",
@@ -26,7 +27,8 @@
   "devDependencies": {
     "playwright": "^1.66.0",
     "prettier": "^3.10.2",
-    "vite": "^8.4.2"
+    "vite": "^8.4.2",
+    "wrangler": "4.173.1"
   },
   "engines": {
     "node": ">=24"

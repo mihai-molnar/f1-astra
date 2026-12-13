@@ -6,11 +6,19 @@ A top-down Three.js time trial with generated circuits and a shared SQLite leade
 
 [Open Astra](https://mihai-molnar.github.io/f1-astra/) or [try Santa Marina](https://mihai-molnar.github.io/f1-astra/?seed=ADR638).
 
-Select **Share track** to copy the circuit link. After you complete a valid lap the link includes your driver name and best replay. Your friend’s browser runs the replay to calculate the target time. They can drive a lap and send their own link back. Each link captures one lap at the time you shared it. Personal bests are stored in the browser. The Pages version has no central database.
+Select **Share track** and send the link to a friend. Everyone on that seed sees the same leaderboard. A green **Live** indicator means the browser is connected. Each valid finish sends the driver's name and time to the other browsers on that track, even when it does not improve the standings. The board keeps each driver's fastest lap. Names and times are public to anyone with the seed.
 
-Pushes to `main` run tests and build `dist-pages` with the project base path. GitHub Actions deploys that directory to Pages. Use `npm run test:pages` to check the static version in two Chrome sessions. The optional GitHub repository variable `VITE_BOARD_URL` switches the Pages build to a hosted compatible API. It must be a public HTTPS endpoint with CORS enabled for this site and support the `X-Driver` and `Content-Type` headers. Never include a secret in this variable.
+Legacy links containing `#lap=` still open the original browser-only replay challenge. Open the seed without the fragment to join the live board. Local records are not automatically published.
 
-## Run with a shared leaderboard
+## Live deployment
+
+Cloudflare serves the API and a read-only WebSocket stream at `https://astra-live-board.f1-astra.workers.dev/api/board`. Each track uses a separate SQLite-backed Durable Object. The server verifies submitted controls and stores a per-track driver identifier, name and fastest time. Driver tokens are sent in HTTPS headers and never broadcast.
+
+- Pushes to `main` test and deploy the client to GitHub Pages. The public GitHub Actions variable `VITE_BOARD_URL` supplies the API URL. Omit it for a browser-only build. Never put credentials in this variable.
+- Run `npx wrangler deploy` after Worker or shared simulation changes. The Worker uses the origin configured in `wrangler.jsonc`. Keep the simulation consistent across both deployments.
+- Run `npm run test:pages` to test replay challenges. For local live testing, start `npx wrangler dev --local --port 8793 --var GAME_ORIGIN:http://127.0.0.1:4173` in one terminal and run `npm run test:live` in another. This uses two Chrome sessions and checks live delivery without a refresh.
+
+## Run locally with the Node leaderboard
 
 Use Node.js 24 or newer. From the project directory, run the following commands.
 
