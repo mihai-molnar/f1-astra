@@ -109,7 +109,7 @@ function carPreview() {
   $('#preview').replaceChildren(art)
   return art
 }
-const { render, setCarArt } = createScene($('#world'), track, carPreview())
+const { render, setCarArt, effects } = createScene($('#world'), track, carPreview())
 livery.onchange = () => {
   localStorage.astraLivery = livery.value
   setCarArt(carPreview())
@@ -340,6 +340,7 @@ let run,
 const active = () => run?.phase === 'timed' || run?.phase === 'runup'
 const held = new Map()
 function start() {
+  effects.reset()
   run = newRun(track)
   run.colors = []
   sectors.forEach((s) => (s.querySelector('b').textContent = ''))
@@ -480,6 +481,7 @@ function frame(now) {
       else inputs.push([mask, 1])
       const previous = run.sectors.length
       tick(track, run, mask)
+      effects.step(run, mask)
       if (run.sectors.length > previous) crossSector(previous)
       accumulator -= DT
     }

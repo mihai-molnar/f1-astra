@@ -227,3 +227,38 @@ export function tree(i) {
     grain(c, r, 29)
   })
 }
+
+export function spark() {
+  return paint(128, 48, (c) => {
+    c.scale(1, 0.375)
+    const glow = c.createRadialGradient(64, 64, 0, 64, 64, 64)
+    glow.addColorStop(0, '#ffb42c')
+    glow.addColorStop(0.35, '#ff6200a0')
+    glow.addColorStop(1, '#ff450000')
+    c.fillStyle = glow
+    c.fillRect(0, 0, 128, 128)
+    const core = c.createLinearGradient(10, 0, 125, 0)
+    core.addColorStop(0, '#fffacb')
+    core.addColorStop(0.4, '#fff6a5')
+    core.addColorStop(1, '#ff800000')
+    c.fillStyle = core
+    c.fill(new Path2D('M4 64 Q16 32 126 64 Q16 96 4 64'))
+  })
+}
+
+export function tyreSmoke() {
+  return paint(128, 128, (c, r) => {
+    // Layer soft-edged wisps so each rotating puff breaks up as it expands.
+    for (let i = 0; i < 52; i++) {
+      const a = r() * 2 * Math.PI,
+        d = r() * 39
+      const x = 64 + Math.cos(a) * d,
+        y = 64 + Math.sin(a) * d
+      const cloud = c.createRadialGradient(x, y, 0, x, y, 10 + r() * 15)
+      cloud.addColorStop(0, '#f4f7ff99')
+      cloud.addColorStop(1, '#dae0ea00')
+      c.fillStyle = cloud
+      c.fillRect(x - 25, y - 25, 50, 50)
+    }
+  })
+}

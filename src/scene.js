@@ -4,6 +4,7 @@ import * as art from './art.js'
 import { speedGuide } from './guide.js'
 import * as props from './furniture.js'
 import { trackside, atDistance } from './trackside.js'
+import { carEffects } from './effects.js'
 
 export function createScene(canvas, track, carArt) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false })
@@ -181,6 +182,47 @@ export function createScene(canvas, track, carArt) {
   }
   const shadow = decal(material(carArt, true, 0x060711, 0.66), 0, 0, 6.12, 2.7, 0.8)
   const car = decal(material(carArt, true), 0, 0, 6, 2.6, 1)
+  const effects = carEffects()
+  // One draw per trail. Both fit within 128 instances even at peak emission.
+  function trail(texture, particles, spark) {
+    const mat = material(texture, true)
+    mat.vertexColors = true
+    mat.side = T.FrontSide
+    if (spark) mat.blending = T.AdditiveBlending
+    const geo = new T.PlaneGeometry()
+    const capacity = 128
+    const colors = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4)
+    geo.setAttribute('color', colors.setUsage(T.DynamicDrawUsage))
+    const batch = new T.InstancedMesh(geo, mat, capacity)
+    batch.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    batch.frustumCulled = false
+    batch.renderOrder = spark ? 0.85 : 0.9
+    scene.add(batch)
+    const sprite = new T.Object3D()
+    return () => {
+      batch.count = Math.min(capacity, particles.length)
+      batch.visible = batch.count > 0
+      if (!batch.visible) return
+      for (let i = 0; i < batch.count; i++) {
+        const p = particles[i],
+          t = p.age / p.life
+        sprite.position.set(p.x, p.y, batch.renderOrder)
+        sprite.rotation.z = p.angle
+        if (spark) {
+          sprite.scale.set(p.size * (1 - 0.6 * t), 0.65 - 0.3 * t, 1)
+          colors.setXYZW(i, 1, 1 - 0.94 * t, (1 - t) ** 4, 1 - t * t)
+        } else {
+          sprite.scale.setScalar(1.35 + p.size * Math.sqrt(t))
+          colors.setXYZW(i, 1, 1, 1, p.opacity * (1 - t) ** 2)
+        }
+        sprite.updateMatrix()
+        batch.setMatrixAt(i, sprite.matrix)
+      }
+      batch.instanceMatrix.needsUpdate = colors.needsUpdate = true
+    }
+  }
+  const drawSparks = trail(art.spark(), effects.sparks, true)
+  const drawSmoke = trail(art.tyreSmoke(), effects.smoke, false)
   function setCarArt(art) {
     for (const { material } of [car, shadow]) {
       material.map.image = art
@@ -233,6 +275,7 @@ export function createScene(canvas, track, carArt) {
     const near = Math.max(30, Math.min(38, 51 / ratio), 26 / ratio)
     const far = (65 + v * 0.78) * Math.max(1, 0.67 / ratio)
     const ended = run?.phase === 'invalid' || run?.phase === 'finish'
+    if (ended && settled > 0) effects.advance(dt)
     settled = ended ? Math.min(1, settled + dt * 1.7) : 0
     const ease = settled * settled * (3 - 2 * settled)
     const h = near + (far - near) * blend * (1 - ease * 0.65),
@@ -252,8 +295,10 @@ export function createScene(canvas, track, carArt) {
     car.position.set(x, y, 1)
     shadow.position.set(x + 0.13, y - 0.19, 0.8)
     car.rotation.z = shadow.rotation.z = a
+    drawSparks()
+    drawSmoke()
     renderer.render(scene, camera)
-    return ended && settled < 1
+    return ended && (settled < 1 || effects.smoke.length > 0)
   }
-  return { render, setCarArt }
+  return { render, setCarArt, effects }
 }
