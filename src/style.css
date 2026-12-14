@@ -1044,3 +1044,25 @@ dialog label {
     top: 172px;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sectors .purple,
+  #announce.purple,
+  main:has(.sectors span:last-child.purple) #result {
+    animation: sector-pulse 780ms ease-out;
+  }
+}
+@keyframes sector-pulse {
+  12% {
+    background-color: #532680;
+    box-shadow:
+      0 0 0 2px #e6c6ff,
+      0 0 24px #b849ff9e;
+    color: white;
+  }
+  100% {
+    box-shadow:
+      0 0 0 9px #bd72ff00,
+      0 0 36px #b849ff00;
+  }
+}

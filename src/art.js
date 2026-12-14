@@ -262,3 +262,31 @@ export function tyreSmoke() {
     }
   })
 }
+
+export function rubber() {
+  return paint(32, 64, (c, r) => {
+    // Uneven contact across the tread. Keep both ends seamless between segments.
+    for (let y = 0; y < 64; y++) {
+      c.globalAlpha = Math.min(1, y / 7, (63 - y) / 7) * (0.56 + r() * 0.44)
+      box(c, 0, y, 32, 1, '#090b11')
+    }
+  })
+}
+
+export function exhaust() {
+  return paint(192, 96, (c) => {
+    const halo = c.createRadialGradient(122, 48, 0, 122, 48, 48)
+    halo.addColorStop(0, '#fff3b7')
+    halo.addColorStop(0.45, '#ff751ba0')
+    halo.addColorStop(1, '#ff4c0000')
+    box(c, 0, 0, 192, 96, halo)
+    const flame = c.createLinearGradient(4, 0, 171, 0)
+    flame.addColorStop(0, '#ff4c0000')
+    flame.addColorStop(0.36, '#ff7820')
+    flame.addColorStop(0.66, '#fffac6')
+    flame.addColorStop(0.9, '#c6f7ff')
+    flame.addColorStop(1, '#498cff')
+    c.fillStyle = flame
+    c.fill(new Path2D('M171 40Q155 31 88 34L104 41L2 47L66 54L50 62Q138 67 171 56Z'))
+  })
+}

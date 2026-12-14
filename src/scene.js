@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { random, angleDiff, clamp } from './race.js'
+import { random, angleDiff, clamp, DT } from './race.js'
+import { asphaltMaterial } from './asphalt.js'
 import * as art from './art.js'
 import { speedGuide } from './guide.js'
 import * as props from './furniture.js'
@@ -12,13 +13,17 @@ export function createScene(canvas, track, carArt) {
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 200)
   const rng = random(track.seed)
   const { boards, bends, runoff, landmarks } = trackside(track)
-  function material(source, transparent = false, color = 0xffffff, opacity = 1) {
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+  function texture(source) {
     const map = new T.CanvasTexture(source)
     map.colorSpace = T.SRGBColorSpace
     map.wrapS = map.wrapT = T.RepeatWrapping
     map.anisotropy = 4
+    return map
+  }
+  function material(source, transparent = false, color = 0xffffff, opacity = 1) {
     return new T.MeshBasicMaterial({
-      map,
+      map: texture(source),
       transparent,
       color,
       opacity,
@@ -64,7 +69,8 @@ export function createScene(canvas, track, carArt) {
     geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
     mesh(geo, mat, z)
   }
-  ribbon(material(art.asphalt()), 0, 22, 32, 0.1)
+  const asphalt = asphaltMaterial(texture(art.asphalt()))
+  ribbon(asphalt.material, 0, 22, 32, 0.1)
   decal(material(art.grid(), true), 0, 0, 48, 16, 0.2)
   const solid = (color, opacity = 1) =>
     new T.MeshBasicMaterial({ color, opacity, transparent: opacity < 1, depthWrite: opacity === 1 })
@@ -183,20 +189,19 @@ export function createScene(canvas, track, carArt) {
   const shadow = decal(material(carArt, true, 0x060711, 0.66), 0, 0, 6.12, 2.7, 0.8)
   const car = decal(material(carArt, true), 0, 0, 6, 2.6, 1)
   const effects = carEffects()
-  // One draw per trail. Both fit within 128 instances even at peak emission.
-  function trail(texture, particles, spark) {
-    const mat = material(texture, true)
+  const exhaust = decal(material(art.exhaust(), true), 0, 0, 1, 1, 0.95)
+  exhaust.material.blending = T.AdditiveBlending
+  // One draw per trail, with enough instances for its maximum lifetime at 120 Hz.
+  function trail(mat, particles, z, capacity, style) {
     mat.vertexColors = true
     mat.side = T.FrontSide
-    if (spark) mat.blending = T.AdditiveBlending
     const geo = new T.PlaneGeometry()
-    const capacity = 128
     const colors = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4)
     geo.setAttribute('color', colors.setUsage(T.DynamicDrawUsage))
     const batch = new T.InstancedMesh(geo, mat, capacity)
     batch.instanceMatrix.setUsage(T.DynamicDrawUsage)
     batch.frustumCulled = false
-    batch.renderOrder = spark ? 0.85 : 0.9
+    batch.renderOrder = z
     scene.add(batch)
     const sprite = new T.Object3D()
     return () => {
@@ -208,21 +213,39 @@ export function createScene(canvas, track, carArt) {
           t = p.age / p.life
         sprite.position.set(p.x, p.y, batch.renderOrder)
         sprite.rotation.z = p.angle
-        if (spark) {
-          sprite.scale.set(p.size * (1 - 0.6 * t), 0.65 - 0.3 * t, 1)
-          colors.setXYZW(i, 1, 1 - 0.94 * t, (1 - t) ** 4, 1 - t * t)
-        } else {
-          sprite.scale.setScalar(1.35 + p.size * Math.sqrt(t))
-          colors.setXYZW(i, 1, 1, 1, p.opacity * (1 - t) ** 2)
-        }
+        style(sprite.scale, colors, i, p, t)
         sprite.updateMatrix()
         batch.setMatrixAt(i, sprite.matrix)
       }
       batch.instanceMatrix.needsUpdate = colors.needsUpdate = true
     }
   }
-  const drawSparks = trail(art.spark(), effects.sparks, true)
-  const drawSmoke = trail(art.tyreSmoke(), effects.smoke, false)
+  const spark = material(art.spark(), true)
+  spark.blending = T.AdditiveBlending
+  const drawSparks = trail(spark, effects.sparks, 0.85, 128, (scale, colors, i, p, t) => {
+    scale.set(p.size * (1 - 0.6 * t), p.width * (1 - 0.45 * t), 1)
+    colors.setXYZW(i, 1, 1 - 0.94 * t, (1 - t) ** 4, 1 - t * t)
+  })
+  const drawSmoke = trail(
+    material(art.tyreSmoke(), true),
+    effects.smoke,
+    0.9,
+    128,
+    (scale, colors, i, p, t) => {
+      scale.setScalar(1.35 + p.size * Math.sqrt(t))
+      colors.setXYZW(i, 1, 1, 1, p.opacity * (1 - t) ** 2)
+    },
+  )
+  const drawSkids = trail(
+    material(art.rubber(), true),
+    effects.skids,
+    0.27,
+    256,
+    (scale, colors, i, p, t) => {
+      scale.set(p.size + 0.015, 0.41, 1)
+      colors.setXYZW(i, 1, 1, 1, p.opacity * (1 - t * t))
+    },
+  )
   function setCarArt(art) {
     for (const { material } of [car, shadow]) {
       material.map.image = art
@@ -276,6 +299,9 @@ export function createScene(canvas, track, carArt) {
     const far = (65 + v * 0.78) * Math.max(1, 0.67 / ratio)
     const ended = run?.phase === 'invalid' || run?.phase === 'finish'
     if (ended && settled > 0) effects.advance(dt)
+    const motion = run && !ended && !reducedMotion.matches
+    const { rumble, flash } = effects.cues
+    asphalt.update(x, y, a, step * DT, motion ? clamp((v - 18) / 42, 0, 1) : 0)
     settled = ended ? Math.min(1, settled + dt * 1.7) : 0
     const ease = settled * settled * (3 - 2 * settled)
     const h = near + (far - near) * blend * (1 - ease * 0.65),
@@ -292,13 +318,29 @@ export function createScene(canvas, track, carArt) {
     camera.rotation.z = rotation
     const look = h * ((0.205 - 0.31 * ease) * blend - 0.018 * (1 - blend))
     camera.position.set(x - Math.sin(rotation) * look, y + Math.cos(rotation) * look, 80)
+    if (motion && rumble > 0) {
+      // One red/white pair every four metres. Bound shake in screen pixels at any zoom.
+      const shake = (1.35 * rumble * h) / canvas.clientHeight
+      camera.translateX(shake * Math.sin((run.progress * Math.PI) / 2))
+      camera.translateY(shake * 0.5 * Math.sin(run.progress * Math.PI))
+    }
     car.position.set(x, y, 1)
     shadow.position.set(x + 0.13, y - 0.19, 0.8)
     car.rotation.z = shadow.rotation.z = a
+    exhaust.visible = flash > 0 && !ended
+    if (exhaust.visible) {
+      const length = 1.4 + 2.1 * flash
+      const behind = 2.55 + length * 0.39
+      exhaust.position.set(x - Math.cos(a) * behind, y - Math.sin(a) * behind, 0.95)
+      exhaust.rotation.z = a
+      exhaust.scale.set(length, length * 0.55, 1)
+      exhaust.material.opacity = Math.sqrt(flash)
+    }
+    drawSkids()
     drawSparks()
     drawSmoke()
     renderer.render(scene, camera)
-    return ended && (settled < 1 || effects.smoke.length > 0)
+    return ended && (settled < 1 || effects.smoke.length > 0 || effects.skids.length > 0)
   }
   return { render, setCarArt, effects }
 }

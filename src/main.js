@@ -20,6 +20,8 @@ import { challengeBoard } from './challenge.js'
 import { durations, formatSplit, splitColor } from './sectors.js'
 import { subscribe } from './live.js'
 import { minimap } from './minimap.js'
+import { gearAt } from './effects.js'
+import { raceSound } from './sound.js'
 import { createScene } from './scene.js'
 import { formula, liveries } from './car.js'
 
@@ -211,7 +213,7 @@ if (live) {
 function open(content) {
   $('#content').innerHTML = content
   dialog.showModal()
-  if (gain) gain.gain.setTargetAtTime(0, audio.currentTime, 0.03)
+  audio?.silence()
   held.clear()
 }
 dialog.onclick = (e) => {
@@ -300,37 +302,22 @@ $('#help').onclick = () => {
   }
 }
 let muted = localStorage.astraMute === 'true',
-  audio,
-  gain,
-  engine
+  audio
 function soundIcon() {
   $('#sound').innerHTML = '<i data-lucide="' + (muted ? 'volume-x' : 'volume-2') + '"></i>'
   icons()
 }
 function sound() {
-  if (muted) return
-  if (!window.AudioContext) return
-  if (!audio) {
-    audio = new AudioContext()
-    gain = audio.createGain()
-    gain.gain.value = 0
-    gain.connect(audio.destination)
-    engine = audio.createOscillator()
-    engine.type = 'sawtooth'
-    const filter = audio.createBiquadFilter()
-    filter.frequency.value = 790
-    engine.connect(filter)
-    filter.connect(gain)
-    engine.start()
-  }
+  if (muted || !window.AudioContext) return
+  audio ??= raceSound(new AudioContext())
   audio.resume()
 }
 $('#sound').onclick = () => {
   muted = !muted
   localStorage.astraMute = muted
   soundIcon()
-  if (active()) sound()
-  if (muted && gain) gain.gain.value = 0
+  if (muted) audio?.silence()
+  else if (active()) sound()
 }
 soundIcon()
 let run,
@@ -398,7 +385,7 @@ async function finish() {
   main.classList.remove('running')
   $('#result').hidden = false
   $('#start span').textContent = 'Retry lap'
-  if (gain) gain.gain.setTargetAtTime(0, audio.currentTime, 0.03)
+  audio?.silence()
   $('#time').textContent = clock(run.ms)
   $('#outcome').textContent = valid ? 'Lap complete' : 'Lap deleted'
   $('#outcome').classList.toggle('bad', !valid)
@@ -419,7 +406,7 @@ const bars = [...document.querySelectorAll('#rpm i')],
   sectors = [...document.querySelectorAll('.sectors span')]
 function hud() {
   const speed = Math.round((run?.v || 0) * 3.6),
-    gear = Math.min(8, Math.floor(speed / 41) + 1),
+    gear = gearAt(run?.v || 0),
     rpm = (speed % 41) / 41
   $('#clock').textContent = clock(run?.ms || 0)
   $('#speed').textContent = speed
@@ -446,14 +433,7 @@ function hud() {
     $('#announce').textContent =
       'S' + n + '  •  ' + formatSplit(durations(run.sectors).at(-1)) + '  •  ' + label
   }
-  if (gain) {
-    engine.frequency.setTargetAtTime(130 + rpm * 160 + speed * 0.28, audio.currentTime, 0.04)
-    gain.gain.setTargetAtTime(
-      !muted && active() && !dialog.open && !document.hidden ? 0.046 : 0,
-      audio.currentTime,
-      0.03,
-    )
-  }
+  if (!muted && active() && !dialog.open && !document.hidden) audio?.update(speed, rpm, effects.cues)
 }
 let dirty = true
 window.addEventListener('resize', () => (dirty = true))
@@ -496,10 +476,7 @@ function frame(now) {
 }
 dialog.addEventListener('close', () => (dirty = true))
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && gain) {
-    gain.gain.cancelScheduledValues(audio.currentTime)
-    gain.gain.value = 0
-  }
+  if (document.hidden) audio?.silence()
   last = performance.now()
 })
 requestAnimationFrame(frame)
