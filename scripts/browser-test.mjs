@@ -93,6 +93,14 @@ try {
     await page.locator('#reason').filter({ hasText: 'New personal best!' }).waitFor({ timeout: 8000 })
   }
   const a = await visit(base + '/?seed=' + seed, 'Andrea')
+  const livery = a.getByRole('combobox', { name: 'Car livery' })
+  const teams = await livery.locator('option').allTextContents()
+  assert.equal(teams.length, 11)
+  assert.equal(new Set(teams).size, teams.length)
+  assert.equal(await livery.inputValue(), 'Ferrano')
+  const before = await a.locator('#preview').screenshot()
+  await livery.selectOption('Merceden')
+  assert.ok(!before.equals(await a.locator('#preview').screenshot()))
   const observer = live ? await visit(a.url(), 'Alex') : null
   await race(a, 1, observer)
   assert.equal(await a.locator('.sectors .purple').count(), 3)
@@ -139,6 +147,7 @@ try {
   await a.locator('#new').click()
   await a.waitForURL((u) => u.search !== '?seed=' + seed)
   await a.waitForSelector('.empty')
+  assert.equal(await livery.inputValue(), 'Merceden')
   await a.keyboard.press('Enter')
   await a.keyboard.down('ArrowLeft')
   await a.waitForSelector('#outcome.bad')

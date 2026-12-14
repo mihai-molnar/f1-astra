@@ -10,6 +10,7 @@ import {
   FlagTriangleRight,
   Trophy,
   UserRound,
+  ChevronDown,
   Pencil,
   RotateCcw,
   X,
@@ -19,6 +20,7 @@ import { challengeBoard } from './challenge.js'
 import { durations, formatSplit, splitColor } from './sectors.js'
 import { subscribe } from './live.js'
 import { createScene } from './scene.js'
+import { formula, liveries } from './car.js'
 
 const $ = (s) => document.querySelector(s)
 const icons = () =>
@@ -33,6 +35,7 @@ const icons = () =>
       FlagTriangleRight,
       Trophy,
       UserRound,
+      ChevronDown,
       Pencil,
       RotateCcw,
       X,
@@ -100,7 +103,27 @@ $('#route').setAttribute(
     'Z',
 )
 $('#rpm').innerHTML = '<i></i>'.repeat(16)
-const render = createScene($('#world'), track)
+const livery = $('#livery')
+const savedLivery = localStorage.astraLivery
+for (const team of liveries) {
+  const option = new Option(team.name, team.name)
+  if (CSS.supports('appearance', 'base-select')) option.prepend(formula(team, 180))
+  livery.add(option)
+  if (team.name === savedLivery) option.selected = true
+}
+function carPreview() {
+  const art = formula(liveries[livery.selectedIndex])
+  $('#preview').replaceChildren(art)
+  return art
+}
+const { render, setCarArt } = createScene($('#world'), track, carPreview())
+livery.onchange = () => {
+  localStorage.astraLivery = livery.value
+  setCarArt(carPreview())
+  // The picker returns focus to the select after change. Give Enter back to Start lap.
+  requestAnimationFrame(() => livery.blur())
+  dirty = true
+}
 function clock(ms) {
   return (
     Math.floor(ms / 60000) +
@@ -276,7 +299,7 @@ $('#help').onclick = () => {
   <p>Distance boards count down in metres to the bend. The yellow board marks 50 m. Black chevrons point into the turn, and orange bollards mark the apex.</p>
   <p>Green arrows mean you can accelerate. Ease off for yellow and brake for red. Follow the arrows in the direction of the lap.</p>
   ${live ? '<p>Anyone on this track can see your name and best time. When the green Live indicator is on, you will also see other drivers finish their laps.</p>' : ''}
-  <p>Only your fastest valid lap per circuit counts. Edit your driver name below the leaderboard. Your driver ID is saved in this browser.</p>`)
+  <p>Only your fastest valid lap per circuit counts. Choose your name and livery below the leaderboard. All cars perform equally. Your driver ID and livery are saved in this browser.</p>`)
   $('#guide').onchange = (e) => {
     guide = e.target.checked
     localStorage.astraGuide = guide
@@ -347,7 +370,7 @@ const binds = {
   ArrowRight: 8,
 }
 window.onkeydown = (e) => {
-  if (dialog.open) return
+  if (dialog.open || e.target.closest?.('select')) return
   if (binds[e.code]) {
     e.preventDefault()
     held.set(e.code, binds[e.code])

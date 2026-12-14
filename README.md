@@ -30,7 +30,7 @@ npm run build
 npm start
 ```
 
-Open [localhost on port 5173](http://localhost:5173). Choose your name below the leaderboard. **New track** generates another circuit. Bookmark the current URL to come back to it.
+Open [localhost on port 5173](http://localhost:5173). Choose your name below the leaderboard. The dropdown under your name lets you pick one of 11 fictional team liveries inspired by the 2026 grid. All cars perform equally, and this browser remembers your choice across tracks. **New track** generates another circuit. Bookmark the current URL to come back to it.
 
 **Share track** copies a link to the current circuit. When you visit localhost, the game suggests a private network address if available. Keep the server running and use the same local network. For friends on other networks, host the Node app on a public HTTPS origin with persistent storage. The production server serves both the game and its API. Hosting only the static files leaves the leaderboard unavailable.
 

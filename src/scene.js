@@ -4,9 +4,8 @@ import * as art from './art.js'
 import { speedGuide } from './guide.js'
 import * as props from './furniture.js'
 import { trackside, atDistance } from './trackside.js'
-import { formula } from './car.js'
 
-export function createScene(canvas, track) {
+export function createScene(canvas, track, carArt) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false })
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 200)
@@ -180,9 +179,14 @@ export function createScene(canvas, track) {
       decal(skid, entry.x, entry.y, 4.1, 22, 0.23, entry.a - Math.PI / 2)
     }
   }
-  const carArt = formula()
   const shadow = decal(material(carArt, true, 0x060711, 0.66), 0, 0, 6.12, 2.7, 0.8)
   const car = decal(material(carArt, true), 0, 0, 6, 2.6, 1)
+  function setCarArt(art) {
+    for (const { material } of [car, shadow]) {
+      material.map.image = art
+      material.map.needsUpdate = true
+    }
+  }
   const limits = speedGuide(track)
   const chevron = material(
     art.paint(128, 128, (c) => {
@@ -215,7 +219,7 @@ export function createScene(canvas, track) {
     renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)
   }
   resize()
-  return function render(run, dt, guide) {
+  function render(run, dt, guide) {
     updateGuide(run, guide)
     if (
       Math.round(canvas.clientWidth * renderer.getPixelRatio()) !== canvas.width ||
@@ -251,4 +255,5 @@ export function createScene(canvas, track) {
     renderer.render(scene, camera)
     return ended && settled < 1
   }
+  return { render, setCarArt }
 }

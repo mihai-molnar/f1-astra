@@ -72,6 +72,7 @@ nav {
   gap: 12px;
 }
 button,
+select,
 input {
   font: inherit;
   color: inherit;
@@ -337,18 +338,21 @@ h2 {
 .mine {
   color: #ff776f;
 }
-#driver {
+#driver,
+#livery {
   width: 100%;
   justify-content: start;
   padding: 0 17px;
   border-radius: 0;
   height: 44px;
   font-size: 13px;
+  font-weight: 650;
   background: #ffffff08;
   border: 0;
   border-top: 1px solid var(--line);
 }
-#driver:hover {
+#driver:hover,
+#livery:hover {
   background: #ffffff18;
 }
 #driver svg {
@@ -358,6 +362,88 @@ h2 {
 #driver svg:last-child {
   margin-left: auto;
   width: 13px;
+}
+#name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.carChoice {
+  position: relative;
+}
+#preview,
+.carChoice svg {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+#preview {
+  left: 13px;
+}
+#preview canvas {
+  display: block;
+  width: 57px;
+}
+.carChoice svg {
+  right: 15px;
+  color: var(--muted);
+}
+#livery {
+  appearance: none;
+  cursor: pointer;
+  padding: 0 34px 0 80px;
+}
+#livery:focus-visible {
+  outline: 2px solid #ffd1d1;
+  outline-offset: -3px;
+}
+@supports (appearance: base-select) {
+  #livery,
+  #livery::picker(select) {
+    appearance: base-select;
+  }
+  #livery {
+    display: flex;
+    align-items: center;
+  }
+  #livery::picker-icon {
+    display: none;
+  }
+  #livery::picker(select) {
+    inset-inline: auto anchor(right);
+    min-width: max(228px, anchor-size(width));
+    max-height: 80dvh;
+    background: #171920;
+    border: 1px solid #ffffff30;
+    border-radius: 12px;
+    box-shadow: 0 8px 26px #05060a73;
+    padding: 4px;
+    margin-block: 5px;
+  }
+  #livery option {
+    padding: 6px 10px;
+    font:
+      600 13px 'Inter Variable',
+      sans-serif;
+    gap: 11px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  #livery option canvas {
+    width: 60px;
+  }
+  #livery option:checked {
+    background: #ffffff19;
+  }
+  #livery option:hover,
+  #livery option:focus-visible {
+    background: #ffffff28;
+  }
+  #livery option::checkmark {
+    order: 1;
+    margin-left: auto;
+  }
 }
 #telemetry {
   bottom: var(--edge);
@@ -662,8 +748,23 @@ dialog .light {
     padding: 7px;
     font-size: 11px;
   }
-  #driver {
+  #driver,
+  #livery {
     height: 34px;
+  }
+  #livery {
+    padding: 0 20px 0 44px;
+    font-size: 11px;
+  }
+  #preview {
+    left: 5px;
+  }
+  #preview canvas {
+    width: 35px;
+  }
+  .carChoice svg {
+    width: 13px;
+    right: 6px;
   }
   .empty {
     padding: 7px;
@@ -693,6 +794,15 @@ dialog .light {
   #announce {
     top: 97px;
     font-size: 11px;
+  }
+}
+/* Keep the driver controls above the car on narrow portrait screens. */
+@media (max-width: 410px) and (min-height: 536px) {
+  main:not(.running) #circuit {
+    height: clamp(0px, 50dvh - 295px, 75px);
+  }
+  #ranks {
+    max-height: clamp(60px, 50dvh - 310px, 17dvh);
   }
 }
 @media (pointer: coarse) {
@@ -728,7 +838,8 @@ dialog .light {
   }
 }
 @media (max-height: 535px) {
-  .board {
+  .boardTitle,
+  #ranks {
     display: none;
   }
   #actions {
