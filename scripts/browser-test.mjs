@@ -93,6 +93,8 @@ try {
     await page.locator('#reason').filter({ hasText: 'New personal best!' }).waitFor({ timeout: 8000 })
   }
   const a = await visit(base + '/?seed=' + seed, 'Andrea')
+  const numbers = circuit(seed).turns.map((_, i) => String(i + 1))
+  assert.deepEqual(await a.locator('#corners text').allTextContents(), numbers)
   const livery = a.getByRole('combobox', { name: 'Car livery' })
   const teams = await livery.locator('option').allTextContents()
   assert.equal(teams.length, 11)

@@ -59,21 +59,24 @@
             <i data-lucide="flag-triangle-right"></i>
           </div>
           <div class="meta"><span id="km"></span><span>•</span><span id="seed"></span></div>
-          <svg id="circuit" viewBox="0 0 220 132" aria-label="Circuit map">
+          <svg id="circuit" viewBox="0 0 220 150" aria-label="Circuit map">
             <path id="route" />
+            <g id="corners"></g>
             <circle id="position" r="5.6" />
           </svg>
         </section>
         <section class="panel board">
           <div class="boardTitle"><i data-lucide="trophy"></i>Leaderboard</div>
           <div id="ranks"></div>
-          <button id="driver" title="Change driver name">
-            <i data-lucide="user-round"></i><span id="name"></span><i data-lucide="pencil"></i>
-          </button>
-          <div class="carChoice" title="Choose a livery. All cars perform equally.">
-            <span id="preview" aria-hidden="true"></span>
-            <select id="livery" aria-label="Car livery"></select>
-            <i data-lucide="chevron-down"></i>
+          <div class="driverSettings">
+            <button id="driver" title="Change driver name">
+              <i data-lucide="user-round"></i><span id="name"></span><i data-lucide="pencil"></i>
+            </button>
+            <div class="carChoice" title="Choose a livery. All cars perform equally.">
+              <span id="preview" aria-hidden="true"></span>
+              <select id="livery" aria-label="Car livery"></select>
+              <i data-lucide="chevron-down"></i>
+            </div>
           </div>
         </section>
       </aside>

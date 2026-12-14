@@ -19,6 +19,7 @@ import { circuit, seedPattern, newRun, tick, DT } from './race.js'
 import { challengeBoard } from './challenge.js'
 import { durations, formatSplit, splitColor } from './sectors.js'
 import { subscribe } from './live.js'
+import { minimap } from './minimap.js'
 import { createScene } from './scene.js'
 import { formula, liveries } from './car.js'
 
@@ -84,24 +85,16 @@ $('#name').textContent = name
 $('#seed').textContent = '#' + seed
 $('#track').textContent = track.name
 $('#km').textContent = (track.length / 1000).toFixed(2) + ' km'
-const xs = track.pts.map((p) => p.x),
-  ys = track.pts.map((p) => p.y)
-const xmin = Math.min(...xs),
-  xmax = Math.max(...xs),
-  ymin = Math.min(...ys),
-  ymax = Math.max(...ys)
-const scale = Math.min(202 / (xmax - xmin), 114 / (ymax - ymin))
-const mx = (x) => 110 + (x - (xmin + xmax) / 2) * scale,
-  my = (y) => 66 - (y - (ymin + ymax) / 2) * scale
-$('#route').setAttribute(
-  'd',
-  'M' +
-    track.pts
-      .filter((_, i) => !(i % 5))
-      .map((p) => mx(p.x) + ',' + my(p.y))
-      .join('L') +
-    'Z',
-)
+const { path, corners, mx, my } = minimap(track)
+$('#route').setAttribute('d', path)
+const labels = $('#corners')
+corners.forEach(({ x, y }, i) => {
+  const label = document.createElementNS(labels.namespaceURI, 'text')
+  label.setAttribute('x', x)
+  label.setAttribute('y', y)
+  label.textContent = i + 1
+  labels.append(label)
+})
 $('#rpm').innerHTML = '<i></i>'.repeat(16)
 const livery = $('#livery')
 const savedLivery = localStorage.astraLivery
