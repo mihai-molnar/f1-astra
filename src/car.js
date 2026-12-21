@@ -19,7 +19,7 @@ export const liveries = [
 ]
 
 // The same artwork is used for the race texture and the smaller menu previews.
-export function formula({ body, spine, wing, stripe, trim, split }, width = 1200) {
+export function formula({ body, spine, wing, stripe, trim, split }, width = 1200, wetness = 0) {
   return paint(width, Math.round((width * 13) / 30), (c) => {
     c.scale(width / 600, width / 600)
     c.translate(300, 130)
@@ -87,8 +87,20 @@ export function formula({ body, spine, wing, stripe, trim, split }, width = 1200
         rect(x - 4, 9, 10, 75, black)
         rect(x + 19, 16, 5, 64, '#26262b')
         rect(x - 37, 62, 74, 43, tyre, 9)
-        rect(x - 36, 65, 72, 2, '#b20f12', 1)
-        rect(x - 36, 99, 72, 2, '#bf1719', 1)
+        const compound = wetness === 1 ? '#2187f6' : wetness ? '#26c968' : '#bf1719'
+        for (const y of [65, 99]) rect(x - 36, y, 72, 2, compound, 1)
+        if (wetness) {
+          for (const y of [74, 82, 91]) rect(x - 36, y, 72, 2, '#060810')
+          for (let j = -30; j <= 30; j += 9) {
+            for (const side of [-1, 1]) {
+              c.save()
+              c.translate(x + j, 83)
+              c.scale(1, side)
+              poly('M-3 1L4 14V17L-6 1Z', '#0a0b0f', '#4b4c52', 0.6)
+              c.restore()
+            }
+          }
+        }
         rect(x - 30, 71, 61, 1, '#ffffff2e')
         rect(x - 34, 91, 67, 2, '#090a0d')
       }
@@ -126,6 +138,13 @@ export function formula({ body, spine, wing, stripe, trim, split }, width = 1200
       c.scale(1, side)
       poly('M-122 32Q-50 71 52 63L66 48L20 52Q-58 52 -122 32', stripe)
       poly('M-155 21Q-52 45 45 39L52 46Q-65 47 -155 21', trim)
+      // Recessed cooling louvres along the sidepod shoulders.
+      for (let j = 0; j < 7; j++) {
+        c.save()
+        c.translate(-55 + j * 8, 29 + j * 0.68)
+        poly('M0 0L6 0L1 10H-2Z', '#1b1319bb', '#fff2', 0.7)
+        c.restore()
+      }
       poly('M55 60L78 36L41 40L23 57Z', carbon)
       rect(76, 29, 4, 36, black)
       rect(71, 55, 12, 22, trim, 4)

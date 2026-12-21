@@ -1,101 +1,106 @@
-import * as T from 'three'
-import { random } from './race.js'
+import { DoubleSide, MeshBasicNodeMaterial, Vector2, Vector4 } from 'three/webgpu'
+import {
+  Fn,
+  dot,
+  float,
+  fwidth,
+  length,
+  mix,
+  positionWorld,
+  smoothstep,
+  texture,
+  uniform,
+  uv,
+  vec2,
+  vec3,
+} from 'three/tsl'
 
-function waterNoise() {
-  const rng = random('water')
-  const map = new T.DataTexture(
-    Uint8Array.from({ length: 256 * 256 }, () => rng() * 256),
-    256,
-    256,
-    T.RedFormat,
-  )
-  map.wrapS = map.wrapT = T.RepeatWrapping
-  map.magFilter = map.minFilter = T.LinearFilter
-  map.needsUpdate = true
-  return map
-}
-
-// Distort just the road texture in the exhaust plume. The ribbon vertices
-// are in world metres, so this needs no screen capture or extra render pass.
-export function asphaltMaterial(map, wetness) {
-  const car = new T.Vector4()
-  const heat = new T.Vector2()
-  const material = new T.ShaderMaterial({
-    side: T.DoubleSide,
-    defines: wetness ? { WET: true } : {},
-    uniforms: {
-      wet: { value: wetness },
-      noiseMap: { value: wetness ? waterNoise() : null },
-      road: { value: map },
-      car: { value: car },
-      heat: { value: heat },
-    },
-    vertexShader: `
-      uniform vec4 car;
-      varying vec2 local;
-      varying vec2 tex;
-      void main() {
-        vec2 delta = car.xy - position.xy;
-        local = vec2(dot(delta, car.zw), dot(delta, vec2(-car.w, car.z)));
-        tex = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }`,
-    fragmentShader: `
-      uniform sampler2D road;
-      uniform vec2 heat;
-      #ifdef WET
-        uniform sampler2D noiseMap;
-        uniform float wet;
-        float noiseAt(vec2 p) {
-          return texture2D(noiseMap, p / 256.0).r;
-        }
-      #endif
-      varying vec2 local;
-      varying vec2 tex;
-      void main() {
-        vec2 offset = vec2(0.0);
-        float glint = 0.0;
-        float d = local.x - 2.5;
-        if (heat.y > 0.0 && d > 0.0 && d < 8.0 && abs(local.y) < 2.0) {
-          float plume = heat.y * smoothstep(0.0, 0.7, d) * (1.0 - smoothstep(2.0, 8.0, d))
-            * (1.0 - smoothstep(0.0, 0.85 + 0.14 * d, abs(local.y)));
-          float ripple = sin(6.0 * d - heat.x * 26.0 + local.y * 3.0);
-          float drift = sin(3.7 * d - heat.x * 15.0 - local.y * 5.0 + ripple);
-          offset = plume * vec2(ripple, drift) * vec2(0.12 / 32.0, 0.23 / 22.0);
-          glint = plume * (0.009 + 0.013 * drift);
-        }
-        gl_FragColor = texture2D(road, tex + offset) + vec4(vec3(glint), 0.0);
-        #ifdef WET
-          // Sample along the ribbon so the pools stay fixed through bends and camera turns.
-          vec2 uvMetres = tex * vec2(32.0, 22.0);
-          vec2 p = uvMetres * vec2(0.25, 0.53);
-          float surface = 0.52 * noiseAt(p) + 0.29 * noiseAt(p * 3.9)
-            + 0.14 * noiseAt(p * 14.2) + 0.05 * noiseAt(p * 75.0);
-          float water = smoothstep(0.66 - 0.16 * wet, 0.75 - 0.16 * wet, surface);
-          float sky = 0.22 + 0.78 * noiseAt(uvMetres * vec2(0.13, 0.23));
-          float roadMask = smoothstep(0.125, 0.15, min(tex.y, 1.0 - tex.y));
-          vec3 reflection = vec3(0.15, 0.22, 0.31) * sky * (0.18 + 0.82 * water);
-          // Soften the contrast as the camera pulls back for a racing lap.
-          float distant = smoothstep(0.05, 0.14, fwidth(uvMetres.x));
-          reflection *= 1.0 - 0.38 * distant;
-          // Brief expanding rings where drops hit standing water.
-          vec2 cell = floor(uvMetres);
-          float age = fract(heat.x * 2.4 + noiseAt(cell + 0.5) * 13.0);
-          vec2 hit = 0.27 + 0.46 * vec2(noiseAt(cell), noiseAt(cell + 35.0));
-          float ring = abs(length(fract(uvMetres) - hit) - age * 0.26);
-          reflection += 0.22 * (1.0 - distant) * (1.0 - smoothstep(0.0, 0.045, ring)) * (1.0 - age) * water;
-          gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.34, 0.45, 0.63), wet);
-          gl_FragColor.rgb += reflection * wet * roadMask;
-          // Red rain lamp reflected in broken streaks behind the rear wing.
-          float glow = max(0.0, 1.0 - length(vec2((local.x - 2.9) * 0.23, local.y * 1.6)));
-          gl_FragColor.r += glow * glow * (0.08 + 0.45 * noiseAt(local * vec2(6.0, 2.0)));
-        #endif
-        #include <colorspace_fragment>
-      }`,
-  })
-  function update(x, y, angle, time, strength) {
-    car.set(x, y, Math.cos(angle), Math.sin(angle))
-    heat.set(time, strength)
+// All distances are in metres. Anchor the water to the ribbon, the floodlights
+// to the circuit and exhaust distortion to the moving car.
+export function asphaltMaterial(map, wet, lighting) {
+  const car = uniform(new Vector4())
+  const heat = uniform(new Vector2())
+  const tail = uniform(new Vector2())
+  const { light, noiseAt, lightingAt, lightning } = lighting
+  const material = new MeshBasicNodeMaterial({ side: DoubleSide })
+  material.colorNode = Fn(() => {
+    const delta = car.xy.sub(positionWorld.xy)
+    const local = vec2(dot(delta, car.zw), dot(delta, vec2(car.w.negate(), car.z)))
+    const d = local.x.sub(2.5)
+    let coord = uv()
+    let glint = float(0)
+    if (!wet) {
+      const plume = heat.y.mul(
+        smoothstep(0, 0.7, d),
+        smoothstep(2, 8, d).oneMinus(),
+        smoothstep(0, d.mul(0.14).add(0.85).max(0.1), local.y.abs()).oneMinus(),
+      )
+      const ripple = d.mul(6).sub(heat.x.mul(26)).add(local.y.mul(3)).sin()
+      const drift = d.mul(3.7).sub(heat.x.mul(15), local.y.mul(5)).add(ripple).sin()
+      coord = uv().add(plume.mul(vec2(ripple, drift), vec2(0.12 / 32, 0.23 / 22)))
+      glint = plume.mul(drift.mul(0.013).add(0.009))
+    }
+    const base = texture(map, coord).rgb.add(glint)
+    const backfire = length(local.sub(vec2(3.4, 0)).mul(vec2(0.35, 0.68)))
+      .oneMinus()
+      .max(0)
+    const road = base.mul(light).add(vec3(1, 0.28, 0.055).mul(backfire.pow2(), tail.y))
+    const metres = uv().mul(vec2(32, 22))
+    const roadMask = smoothstep(0.125, 0.15, uv().y.min(uv().y.oneMinus()))
+    const distant = smoothstep(0.05, 0.14, fwidth(metres.x))
+    if (!wet) {
+      const sheen = smoothstep(0.045, 0.19, road.g)
+      return road.add(vec3(0.052, 0.035, 0.016).mul(sheen, light.r))
+    }
+    const p = metres.mul(vec2(0.25, 0.53))
+    const surface = noiseAt(p)
+      .mul(0.52)
+      .add(noiseAt(p.mul(3.9)).mul(0.29), noiseAt(p.mul(14.2)).mul(0.14), noiseAt(p.mul(75)).mul(0.05))
+    const water = smoothstep(0.66 - 0.16 * wet, 0.75 - 0.16 * wet, surface)
+    const sky = noiseAt(metres.mul(vec2(0.13, 0.23)))
+      .mul(0.78)
+      .add(0.22)
+    const ripple = noiseAt(metres.mul(vec2(0.85, 8))).sub(0.5)
+    const beam = lightingAt(positionWorld.xy.add(vec2(1.85, 1.2).mul(ripple)))
+    const specular = beam.g
+      .pow2()
+      .mul(0.32)
+      .add(beam.b.mul(ripple.mul(0.74).add(0.46)))
+    const reflection = vec3(0.105, 0.18, 0.3)
+      .mul(sky, water.mul(0.82).add(0.18))
+      .add(
+        vec3(1, 0.93, 0.76).mul(specular, water.add(0.24)),
+        vec3(0.13, 0.22, 0.38).mul(lightning, water.add(0.12)),
+      )
+      .mul(mix(1, 0.5, distant))
+    // Expanding rings where drops hit standing water.
+    const cell = metres.floor()
+    const age = heat.x
+      .mul(2.4)
+      .add(noiseAt(cell.add(0.5)).mul(13))
+      .fract()
+    const hit = vec2(noiseAt(cell), noiseAt(cell.add(35)))
+      .mul(0.46)
+      .add(0.27)
+    const ring = length(metres.fract().sub(hit)).sub(age.mul(0.26)).abs()
+    const splash = smoothstep(0, 0.045, ring)
+      .oneMinus()
+      .mul(0.22, distant.oneMinus(), age.oneMinus(), water)
+    const glow = length(local.sub(vec2(2.9, 0)).mul(vec2(0.23, 1.6)))
+      .oneMinus()
+      .max(0)
+    const red = tail.x.mul(
+      glow.pow2(),
+      noiseAt(local.mul(vec2(6, 2)))
+        .mul(0.45)
+        .add(0.08),
+    )
+    return road.add(reflection.add(splash).mul(wet, roadMask), vec3(red, 0, 0))
+  })()
+  function update(x, y, angle, time, strength, lamp, flash) {
+    car.value.set(x, y, Math.cos(angle), Math.sin(angle))
+    heat.value.set(time, strength)
+    tail.value.set(lamp, flash)
   }
-  return { material, update }
+  return { material, update, heat, tail }
 }

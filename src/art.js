@@ -85,13 +85,49 @@ export function asphalt() {
         box(c, 0, y, 1536, 3, '#22232718')
         box(c, 0, y + 3, 1536, 2, '#ffffff27')
       }
+      // Kerb joints, recessed fixings, and chips worn through the paint.
+      for (let x = 0; x < 1536; x += 96) {
+        for (const edge of [8, 88]) {
+          dot(c, x + edge, 109, 2.1, '#11172266')
+          dot(c, x + edge, 109.8, 1.35, '#c7c9c4aa')
+        }
+        for (let j = 0; j < 65; j++) {
+          const y = r() < 0.5 ? 83 + r() * 9 : 136 - r() * 10
+          box(c, x + r() * 96, y, r() * 8, r() * 3, '#21202647')
+        }
+      }
       box(c, 0, 137, 1536, 5, '#191a1b99')
       box(c, 0, 144, 1536, 10, '#f9f8ec')
       for (let i = 0; i < 2300; i++) box(c, r() * 1536, r() * 187, r() * 16, r() * 4, '#191d1b20')
       c.restore()
     }
     for (let i = 0; i < 10000; i++) dot(c, r() * 1536, r() * 1056, 1.4 * r(), '#14171860')
-    grain(c, r, 38)
+    // Shredded tyre rubber accumulates off the driving line.
+    for (let i = 0; i < 1650; i++) {
+      const x = r() * 1536,
+        d = 159 + Math.pow(r(), 2.3) * 150
+      const y = r() < 0.5 ? d : 1056 - d
+      const size = 0.4 + Math.pow(r(), 5) * 3.2
+      box(c, x + 0.5, y + 0.9, size * 1.6, size, '#0c0d12aa')
+      box(c, x, y, size * 1.6, 0.65, '#bebdc655')
+    }
+    // Narrow tar repairs break up the long seams between paving runs.
+    for (let i = 0; i < 12; i++) {
+      let x = r() * 1536,
+        y = 172 + r() * 578
+      c.beginPath()
+      c.moveTo(x, y)
+      const dx = (r() - 0.5) * 7
+      for (let j = 0; j < 24; j++) {
+        x += dx + 8 * (r() - 0.5)
+        y += r() * 7
+        c.lineTo(x, y)
+      }
+      c.lineWidth = 1 + r() * 1.5
+      c.strokeStyle = '#1919206b'
+      c.stroke()
+    }
+    grain(c, r, 32)
   })
 }
 export function grid() {
@@ -118,7 +154,7 @@ export function grid() {
       c.restore()
     }
     c.globalCompositeOperation = 'destination-out'
-    for (let i = 0; i < 30000; i++) box(c, r() * 48 - 24, r() * 16 - 8, r() * 0.12, r() * 0.04, '#0005')
+    for (let i = 0; i < 85000; i++) box(c, r() * 48 - 24, r() * 16 - 8, r() * 0.12, r() * 0.04, '#0005')
   })
 }
 export function wall() {

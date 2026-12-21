@@ -1,5 +1,9 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { random, angleDiff, clamp, DT } from './race.js'
+import { pass, screenUV, vec4, length, smoothstep, mix } from 'three/tsl'
+import { bloom } from 'three/addons/tsl/display/BloomNode.js'
+import { bodyGeometry } from './bodywork.js'
+import { circuitLighting } from './lighting.js'
 import { asphaltMaterial } from './asphalt.js'
 import * as art from './art.js'
 import { speedGuide } from './guide.js'
@@ -10,11 +14,33 @@ import { advanceParts } from './damage.js'
 import { rainfall } from './rain.js'
 import { carEffects } from './effects.js'
 
-export function createScene(canvas, track, carArt, reducedMotion, scenery) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false })
+export async function createScene(canvas, track, carArt, reducedMotion, scenery) {
+  const renderer = new T.WebGPURenderer({
+    canvas,
+    antialias: true,
+    alpha: false,
+    forceWebGL: !navigator.gpu,
+  })
+  await renderer.init()
+  const backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2'
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 200)
   const { wetness } = track.surface
+  // Composite in linear HDR on WebGPU. The cockpit instruments and the
+  // leaderboard are DOM elements, so highlights never bleed into their text.
+  let pipeline
+  if (renderer.backend.isWebGPUBackend) {
+    pipeline = new T.RenderPipeline(renderer)
+    const frame = pass(scene, camera).getTextureNode()
+    const glare = bloom(frame, wetness ? 0.175 : 0.085, 0.32, 0.92)
+    glare.setResolutionScale(0.33)
+    const vignette = smoothstep(0.25, 0.78, length(screenUV.sub(0.5)))
+    const hdr = frame.rgb.add(glare.rgb).mul(mix(1, 0.74, vignette))
+    // Roll highlights off gently instead of clipping the brightest kerbs.
+    const bright = hdr.sub(0.62).max(0)
+    const color = hdr.min(0.62).add(bright.div(bright.add(0.38)).mul(0.38))
+    pipeline.outputNode = vec4(color, 1)
+  }
   const rain = wetness && rainfall(scene, wetness)
   const rng = random(track.seed)
   const { boards, bends, runoff, landmarks } = scenery
@@ -26,7 +52,7 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
     return map
   }
   function material(source, transparent = false, color = 0xffffff, opacity = 1) {
-    return new T.MeshBasicMaterial({
+    return new T.MeshBasicNodeMaterial({
       map: texture(source),
       transparent,
       color,
@@ -50,6 +76,7 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
     obj.scale.set(w, h, 1)
     return obj
   }
+  const lighting = circuitLighting(track, runoff, scene, plane, material)
   const lawn = material(art.grass())
   lawn.map.repeat.set(80, 80)
   decal(lawn, 0, 0, 2560, 2560, 0)
@@ -73,11 +100,11 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
     geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
     mesh(geo, mat, z)
   }
-  const asphalt = asphaltMaterial(texture(art.asphalt()), wetness)
+  const asphalt = asphaltMaterial(texture(art.asphalt()), wetness, lighting)
   ribbon(asphalt.material, 0, 22, 32, 0.1)
-  decal(material(art.grid(), true), 0, 0, 48, 16, 0.2)
+  decal(lighting.shade(material(art.grid(), true)), 0, 0, 48, 16, 0.2)
   const solid = (color, opacity = 1) =>
-    new T.MeshBasicMaterial({ color, opacity, transparent: opacity < 1, depthWrite: opacity === 1 })
+    new T.MeshBasicNodeMaterial({ color, opacity, transparent: opacity < 1, depthWrite: opacity === 1 })
   const rail = material(art.wall())
   const shade = solid(0x121322, 0.34)
   const gravel = material(props.gravel())
@@ -111,23 +138,17 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
   for (let i = 0; i < 4; i++) sprites.push(material(art.tree(i), true))
   const treeShadow = material(
     art.paint(128, 128, (c) => {
-      const g = c.createRadialGradient(64, 64, 28, 64, 64, 63)
-      g.addColorStop(0, '#0e201ccc')
-      g.addColorStop(0.7, '#10231a90')
-      g.addColorStop(1, '#0d1b1900')
-      c.fillStyle = g
-      c.fillRect(0, 0, 128, 128)
+      c.filter = 'blur(2px)'
+      c.drawImage(sprites[0].map.image, 3, 3, 122, 122)
     }),
     true,
+    0x12152c,
+    0.56,
   )
-  if (wetness) {
-    // Cool the scenery under cloud cover, keeping signs, the car and guide vivid.
-    const overcast = new T.Color(0x899eb9)
-    for (const mat of [lawn, gravel, rail, pit, grandstand, ...compounds.values(), ...sprites])
-      mat.color.lerp(overcast, wetness)
-    shade.opacity *= 1 - wetness * 0.8
-    treeShadow.opacity *= 1 - wetness * 0.7
-  }
+  for (const mat of [lawn, gravel, rail, pit, grandstand, ...compounds.values(), ...sprites])
+    lighting.shade(mat)
+  shade.opacity *= 1 - wetness * 0.8
+  treeShadow.opacity *= 1 - wetness * 0.7
   // Group trees by texture so each group takes one draw call.
   const trees = sprites.map(() => [])
   for (const p of track.pts) {
@@ -150,7 +171,7 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
     const batch = new T.InstancedMesh(plane, mat, items.length)
     const temp = new T.Object3D()
     items.forEach(([x, y, d], i) => {
-      temp.position.set(x + (shadow ? d * 0.19 : 0), y - (shadow ? d * 0.29 : 0), shadow ? 0.58 : 0.65)
+      temp.position.set(x + (shadow ? d * 0.26 : 0), y - (shadow ? d * 0.39 : 0), shadow ? 0.58 : 0.65)
       temp.scale.setScalar(d * (shadow ? 1.18 : 1))
       temp.updateMatrix()
       batch.setMatrixAt(i, temp.matrix)
@@ -202,8 +223,27 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
       decal(skid, entry.x, entry.y, 4.1, 22, 0.23, entry.a - Math.PI / 2)
     }
   }
+  const contact = decal(
+    material(
+      art.paint(256, 128, (c) => {
+        c.filter = 'blur(8px)'
+        c.fillStyle = '#04050a'
+        c.beginPath()
+        c.roundRect(24, 22, 208, 84, 38)
+        c.fill()
+      }),
+      true,
+      0xffffff,
+      0.68,
+    ),
+    0,
+    0,
+    6.35,
+    2.76,
+    0.79,
+  )
   const shadow = decal(material(carArt, true, 0x060711, 0.66), 0, 0, 6.12, 2.7, 0.8)
-  const car = decal(material(carArt, true), 0, 0, 6, 2.6, 1)
+  const car = mesh(bodyGeometry(), lighting.shade(material(carArt, true), true), 1)
   const effects = carEffects(Math.random, wetness)
   const lamp = wetness && decal(material(art.rainLight(), true), 0, 0, 1.85, 1.85, 1.1)
   if (lamp) lamp.material.blending = T.AdditiveBlending
@@ -314,7 +354,12 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
   const chevron = material(
     art.paint(128, 128, (c) => {
       c.fillStyle = 'white'
-      c.fill(new Path2D('M26 2L66 2L109 64L66 126L26 126L68 64Z'))
+      const path = new Path2D('M26 6L66 6L109 64L66 122L26 122L68 64Z')
+      c.strokeStyle = '#000000bd'
+      c.lineWidth = 12
+      c.lineJoin = 'round'
+      c.stroke(path)
+      c.fill(path)
     }),
     true,
     0xffffff,
@@ -332,7 +377,7 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
       arrow.rotation.z = p.a
       const delta = limits[j] - run.v
       arrow.material.color.setHex(delta < 0 ? 0xff382c : delta < 6 ? 0xffca36 : 0x55ffb0)
-      arrow.material.opacity = (delta > 6 ? 0.44 + 0.22 * wetness : 0.95) * Math.min(1, (20 - i) / 6)
+      arrow.material.opacity = (delta > 6 ? 0.56 + 0.21 * wetness : 0.95) * Math.min(1, (20 - i) / 6)
     })
   }
   let rainTime = 0,
@@ -345,7 +390,7 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
     renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)
   }
   resize()
-  function render(run, dt, guide) {
+  function render(run, dt, guide, lightning) {
     updateGuide(run, guide && !run?.runoff && !run?.sliding && !run?.crashed)
     if (
       Math.round(canvas.clientWidth * renderer.getPixelRatio()) !== canvas.width ||
@@ -356,7 +401,7 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
     const t = Math.min(step / 143, 1),
       blend = t * t * (3 - 2 * t)
     const ratio = canvas.clientWidth / canvas.clientHeight
-    const near = Math.max(30, Math.min(38, 51 / ratio), 26 / ratio)
+    const near = Math.max(21, Math.min(27, 38 / ratio), 17 / ratio)
     const far = (65 + v * 0.78) * Math.max(1, 0.67 / ratio)
     const ended = (run?.phase === 'invalid' && !run.runoff) || run?.phase === 'finish'
     let moving = false
@@ -374,12 +419,15 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
       lamp.material.opacity = reducedMotion.matches ? 1 : 0.72 + 0.28 * Math.cos(9 * rainTime)
       drawSpray()
     }
+    lighting.update(x, y, a, dt, lightning && !reducedMotion.matches)
     asphalt.update(
       x,
       y,
       a,
       rain ? rainTime : step * DT,
       motion && !wetness ? clamp((v - 18) / 42, 0, 1) : 0,
+      lamp?.visible ? lamp.material.opacity : 0,
+      ended ? 0 : flash,
     )
     settled = ended ? Math.min(1, settled + dt * 1.7) : 0
     const ease = settled * settled * (3 - 2 * settled)
@@ -388,8 +436,8 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
     const trouble = run?.sliding || run?.runoff || run?.crashed || run?.phase === 'invalid'
     if (step < 32) incident = zoom = 0
     incident += (Number(Boolean(trouble)) - incident) * (1 - Math.exp(-dt * 5))
-    const target = near + (far - near) * blend * (1 - ease * 0.65)
-    const close = Math.max(near * 0.82, (32 + v * 0.62) * Math.max(1, 0.67 / ratio))
+    const target = near + (far - near) * blend * (1 - ease * 0.56)
+    const close = Math.max(near, (32 + v * 0.62) * Math.max(1, 0.67 / ratio))
     const desired = target + (close - target) * incident
     zoom = incident > 0.001 ? zoom + (desired - zoom) * (1 - Math.exp(-dt * 6)) : target
     const h = zoom,
@@ -403,11 +451,14 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
     camera.top = h / 2
     camera.bottom = -h / 2
     camera.updateProjectionMatrix()
-    camera.rotation.z = rotation
+    // Shallow oblique view of the grid, easing to true overhead for racing.
+    const pitch = reducedMotion.matches ? 0 : 0.18 * (1 - blend)
+    camera.rotation.set(pitch, 0, rotation, 'ZXY')
     const look =
       h *
       ((1 - incident) * ((0.205 - 0.31 * ease) * blend - 0.018 * (1 - blend)) - 0.13 * incident * ease)
     camera.position.set(x - Math.sin(rotation) * look, y + Math.cos(rotation) * look, 80)
+    camera.translateY(-80 * Math.tan(pitch))
     if (motion && rumble > 0) {
       // One red/white pair every four metres. Bound shake in screen pixels at any zoom.
       const shake = (1.35 * rumble * h) / canvas.clientHeight
@@ -420,8 +471,10 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
       camera.translateY(shake * Math.cos(step * 1.8))
     }
     car.position.set(x, y, 1)
-    shadow.position.set(x + 0.13, y - 0.19, 0.8)
-    car.rotation.z = shadow.rotation.z = a
+    const offset = lighting.shadowOffset
+    shadow.position.set(x + offset.x, y + offset.y, 0.8)
+    contact.position.set(x, y, 0.79)
+    contact.rotation.z = car.rotation.z = shadow.rotation.z = a
     exhaust.visible = flash > 0 && !ended
     if (exhaust.visible) {
       const length = 1.4 + 2.1 * flash
@@ -438,7 +491,8 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
     drawRuts()
     drawRockShadows()
     drawDebris()
-    renderer.render(scene, camera)
+    if (pipeline) pipeline.render()
+    else renderer.render(scene, camera)
     return (
       ended &&
       (moving ||
@@ -448,5 +502,11 @@ export function createScene(canvas, track, carArt, reducedMotion, scenery) {
         effects.debris.length > 0)
     )
   }
-  return { render, setCarArt, effects }
+  return {
+    render,
+    setCarArt,
+    effects,
+    backend,
+    setAnimationLoop: renderer.setAnimationLoop.bind(renderer),
+  }
 }

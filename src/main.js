@@ -68,8 +68,11 @@ const requested = url.searchParams.get('weather')
 const weather = Object.hasOwn(conditions, requested) ? requested : 'dry'
 url.search = trackQuery(seed, weather)
 history.replaceState(null, '', url)
+let lightning = localStorage.astraLightning !== 'false'
 let guide = localStorage.astraGuide !== 'false'
 const track = circuit(seed, weather)
+let run
+const active = () => run?.phase === 'timed' || run?.phase === 'runup' || run?.runoff > 0
 const picker = $('#weather select')
 const choices = document.querySelectorAll('[data-weather]')
 function changeWeather(next) {
@@ -144,19 +147,20 @@ for (const team of liveries) {
   if (team.name === savedLivery) option.selected = true
 }
 function carPreview() {
-  const art = formula(liveries[livery.selectedIndex])
+  const art = formula(liveries[livery.selectedIndex], 1200, track.surface.wetness)
   $('#preview').replaceChildren(art)
   return art
 }
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const scenery = trackside(track)
-const { render, setCarArt, effects } = createScene(
+const { render, setCarArt, effects, backend, setAnimationLoop } = await createScene(
   $('#world'),
   track,
   carPreview(),
   reducedMotion,
   scenery,
 )
+$('#world').dataset.renderer = backend
 livery.onchange = () => {
   localStorage.astraLivery = livery.value
   setCarArt(carPreview())
@@ -333,9 +337,11 @@ $('#new').onclick = () => {
 }
 $('#help').onclick = () => {
   open(`<h2>How to play</h2>
+  <p>Graphics · ${backend}</p>
   <p>Press Enter to start. The car accelerates automatically for 80 m. Hold ↑ or W as you cross the line to keep accelerating.</p>
   <p>Steer with ← → or A D. Brake with ↓ or S. Slow down before tight corners. Press R to retry.</p>
   <p>Choose Dry, Rain or Heavy rain before starting. On wet asphalt, brake earlier and ease off the brakes before turning. The braking guide adapts to the weather. Each setting has separate records.</p>
+  <label><input id="lightning" type="checkbox" ${lightning ? 'checked' : ''}> Lightning in heavy rain</label>
   <p>Too much speed, throttle or braking in a wet bend can start a spin. As the rear steps out, steer briefly against the rotation and ease off the pedals.</p>
   <p>Complete all three sectors in order. The white lines count as track. If all four wheels go beyond them, timing stops. You can still steer and brake for 1.8 seconds. Press R to restart with a fresh car.</p>
   <p>Purple means fastest on this track, green means a personal best, and yellow means no improvement. Sector records count only after a valid finish.</p>
@@ -344,6 +350,11 @@ $('#help').onclick = () => {
   <p>Green arrows mean you can accelerate. Ease off for yellow and brake for red. Follow the arrows in the direction of the lap.</p>
   ${live ? '<p>Anyone on this track can see your name and best time. When the green Live indicator is on, you will also see other drivers finish their laps.</p>' : ''}
   <p>Only your fastest valid lap for each circuit and weather setting counts. Choose your name and livery below the leaderboard. All cars perform equally. Your driver ID and livery are saved in this browser.</p>`)
+  $('#lightning').onchange = (e) => {
+    lightning = e.target.checked
+    localStorage.astraLightning = lightning
+    dirty = true
+  }
   $('#guide').onchange = (e) => {
     guide = e.target.checked
     localStorage.astraGuide = guide
@@ -369,11 +380,9 @@ $('#sound').onclick = () => {
   else if (active()) sound()
 }
 soundIcon()
-let run,
-  inputs,
+let inputs,
   last = performance.now(),
   accumulator = 0
-const active = () => run?.phase === 'timed' || run?.phase === 'runup' || run?.runoff > 0
 const held = new Map()
 function start() {
   effects.reset()
@@ -537,21 +546,20 @@ function frame(now) {
   }
   if (dirty) {
     idleTime = 0
-    dirty = render(run, dt, guide)
+    dirty = render(run, dt, guide, lightning)
     hud()
   } else if (track.surface.wetness && !reducedMotion.matches && !dialog.open && !document.hidden) {
     // Keep rain moving on the grid and results screen without redrawing the HUD.
     idleTime += dt
     if (idleTime >= 1 / 30 - 0.001) {
-      render(run, idleTime, guide)
+      render(run, idleTime, guide, lightning)
       idleTime = 0
     }
   }
-  requestAnimationFrame(frame)
 }
 dialog.addEventListener('close', () => (dirty = true))
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) audio?.silence()
   last = performance.now()
 })
-requestAnimationFrame(frame)
+setAnimationLoop(frame)

@@ -1,4 +1,4 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
 import { paint } from './art.js'
 import { parts } from './damage.js'
 import { marker } from './furniture.js'
@@ -73,7 +73,7 @@ export function wreckView(scene, material, decal, car, shadow, art) {
     stains = []
   const wheel = new T.CylinderGeometry(0.39, 0.39, 0.44, 24)
   const rim = material(wheelFace())
-  const tread = new T.MeshBasicMaterial({ color: 0x151519 })
+  const tread = new T.MeshBasicNodeMaterial({ color: 0x151519 })
   const shade = material(
     paint(64, 64, (c) => {
       const fade = c.createRadialGradient(32, 32, 8, 32, 32, 32)

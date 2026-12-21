@@ -36,11 +36,21 @@ try {
   const errors = []
   async function visit(url, name) {
     const page = await browser.newPage({ viewport: { width: 980, height: 650 } })
+    if (process.argv.includes('--webgl')) {
+      await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined }))
+    }
     page.on('pageerror', (err) => errors.push(err.message))
     page.on('console', (m) => {
-      if (m.type() === 'error' && m.text().includes('Shader Error')) errors.push(m.text())
+      if (m.type() === 'error' && /Shader Error|THREE\.|WebGPU|GPUValidationError/i.test(m.text()))
+        errors.push(m.text())
     })
     await page.goto(url)
+    const canvas = page.locator('#world[data-renderer]')
+    await canvas.waitFor()
+    const backend = await canvas.getAttribute('data-renderer')
+    if (process.argv.includes('--webgl')) assert.equal(backend, 'WebGL 2')
+    if (process.argv.includes('--webgpu')) assert.equal(backend, 'WebGPU')
+    console.log('Rendering with', backend)
     if (live) await page.waitForSelector('#live.online', { timeout: 12000 })
     await page.locator('#driver').click()
     await page.locator('#edit input').fill(name)
@@ -176,10 +186,18 @@ try {
   await picker.selectOption('heavy-rain')
   await a.waitForURL((u) => u.search === '?seed=' + seed + '&weather=heavy-rain' && !u.hash)
   await a.waitForSelector('.empty')
+  await a.locator('#help').click()
+  await a.getByLabel('Lightning in heavy rain').uncheck()
+  await a.keyboard.press('Escape')
   await a.goBack()
   assert.equal(await picker.inputValue(), 'rain')
   await a.goForward()
+  await a.waitForSelector('#world[data-renderer]')
   assert.equal(await picker.inputValue(), 'heavy-rain')
+  await a.locator('#help').click()
+  assert.equal(await a.getByLabel('Lightning in heavy rain').isChecked(), false)
+  await a.getByLabel('Lightning in heavy rain').check()
+  await a.keyboard.press('Escape')
   await a.locator('#new').click()
   await a.waitForURL(
     (u) => u.searchParams.get('seed') !== seed && u.searchParams.get('weather') === 'heavy-rain',

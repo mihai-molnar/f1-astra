@@ -14,6 +14,12 @@ Select **Share track** and send the link to a friend. The link includes the weat
 
 Legacy links containing `#lap=` still open the original browser-only replay challenge. Open the seed without the fragment to join the live board. Local records are not automatically published.
 
+## Graphics
+
+Open **?** to see the active renderer. Astra uses WebGPU when available, with WebGL 2 as a fallback. Both renderers use the same car geometry, track lighting and wet surface shaders. WebGPU adds HDR highlight compression and bloom. For WebGPU, open the game on localhost or over HTTPS. A plain HTTP link to a LAN address usually runs WebGL 2.
+
+You can turn off lightning in **?**. The browser remembers this setting across circuits. Reduced motion also disables lightning.
+
 ## Live deployment
 
 Cloudflare serves the API and a read-only WebSocket stream at `https://astra-live-board.f1-astra.workers.dev/api/board`. Each combination of circuit and weather uses a separate SQLite-backed Durable Object. The server verifies submitted controls and stores a per-track driver identifier, name, fastest lap and personal best for each sector. Driver tokens are sent in HTTPS headers and never broadcast.
@@ -56,7 +62,7 @@ In wet bends, excess speed, throttle, braking or a sudden lift can overload the 
 
 - `npm run dev` starts Vite and the API together. Rebuild before using `npm start` after source changes.
 - `npm test` exercises the simulation and leaderboard, including 100 seeded laps.
-- `npm run test:browser` builds and runs two simulated drivers through Chrome using Playwright. It requires an installed Google Chrome and uses a separate in-memory database.
+- `npm run test:browser` builds and runs two simulated drivers through Chrome using Playwright. It requires an installed Google Chrome and uses a separate in-memory database. Append `-- --webgpu` to require WebGPU or `-- --webgl` to exercise the fallback.
 - `PORT` overrides port 5173. `ASTRA_DB` overrides the default database path of `data/astra.sqlite`. Keep that file across deployments. Use a single Node process with the SQLite file on local disk.
 
 The server replays the submitted control inputs at 120 Hz, checks track limits and computes the result. It retains each driver's fastest valid time for each seed and weather setting. The anonymous driver token is stored in browser local storage and is specific to the origin and browser profile. Clearing site data or switching browsers creates a new driver. Names are public on the leaderboard and can be changed. This is designed for friendly competition. Replay validation cannot distinguish automated controls from a human driver.

@@ -1,4 +1,5 @@
-import * as T from 'three'
+import * as T from 'three/webgpu'
+import { attribute, positionGeometry, uniform, uv, varying, vec2, vec4 } from 'three/tsl'
 import { random } from './race.js'
 
 // One batch of screen-space streaks. Nearby drops fall faster and catch more light.
@@ -9,52 +10,47 @@ export function rainfall(scene, wetness) {
   const drops = Float32Array.from({ length: count * 4 }, rng)
   const geometry = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry())
   geometry.setAttribute('drop', new T.InstancedBufferAttribute(drops, 4))
-  const size = new T.Vector2()
-  const fall = new T.Vector2()
-  const material = new T.ShaderMaterial({
+  const size = uniform(new T.Vector2())
+  const fall = uniform(new T.Vector2())
+  const drop = attribute('drop', 'vec4')
+  const depth = drop.z.mul(drop.z)
+  const bounds = size.add(72)
+  const centre = drop.xy
+    .mul(bounds)
+    .sub(fall.mul(depth.add(0.45)))
+    .div(bounds)
+    .fract()
+    .mul(bounds)
+    .sub(36)
+  const length = depth
+    .mul(26)
+    .add(8)
+    .mul(0.55 + 0.65 * wetness)
+  const tilt = drop.w.mul(0.07).add(0.16 + 0.14 * wetness)
+  const y = positionGeometry.y.mul(length)
+  const x = positionGeometry.x.mul(depth.add(1)).add(y.mul(tilt))
+  const strength = varying(depth.mul(0.28).add(0.12).mul(drop.w.mul(0.6).add(0.55)))
+  const alpha = uv().x.mul(2).sub(1).abs().oneMinus().mul(uv().y.pow2().oneMinus())
+  const material = new T.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
     depthTest: false,
-    uniforms: { size: { value: size }, fall: { value: fall }, wet: { value: wetness } },
-    vertexShader: `
-      attribute vec4 drop;
-      uniform vec2 size, fall;
-      uniform float wet;
-      varying vec2 tex;
-      varying float strength;
-      void main() {
-        float depth = drop.z * drop.z;
-        float speed = 0.45 + depth;
-        vec2 bounds = size + 72.0;
-        vec2 pos = mod(drop.xy * bounds - fall * speed, bounds) - 36.0;
-        float len = (8.0 + 26.0 * depth) * (0.55 + 0.65 * wet);
-        float tilt = 0.16 + 0.14 * wet + 0.07 * drop.w;
-        pos += vec2(position.x * (1.0 + depth) + tilt * len * position.y, len * position.y);
-        gl_Position = vec4(pos * 2.0 / size - 1.0, 0.0, 1.0);
-        tex = uv;
-        strength = (0.12 + 0.28 * depth) * (0.55 + drop.w * 0.6);
-      }`,
-    fragmentShader: `
-      varying vec2 tex;
-      varying float strength;
-      void main() {
-        float alpha = (1.0 - abs(tex.x * 2.0 - 1.0)) * (1.0 - tex.y * tex.y);
-        gl_FragColor = vec4(0.82, 0.91, 1.0, alpha * strength);
-      }`,
   })
+  material.vertexNode = vec4(centre.add(vec2(x, y)).mul(2).div(size).sub(1), 0, 1)
+  material.fragmentNode = vec4(0.64, 0.81, 1, alpha.clamp().mul(strength, 0.65))
   const batch = new T.Mesh(geometry, material)
   batch.frustumCulled = false
   batch.renderOrder = 2
   scene.add(batch)
   return (width, height, dt, speed, reduced) => {
-    size.set(width, height)
+    size.value.set(width, height)
     geometry.instanceCount = Math.min(
       count,
       Math.ceil((width * height * wetness ** 1.5) / (reduced ? 3500 : 660)),
     )
     if (reduced) return
     const distance = dt * (620 + 360 * wetness + speed * 7)
-    fall.x += distance * (0.195 + wetness * 0.14)
-    fall.y += distance
+    fall.value.x += distance * (0.195 + wetness * 0.14)
+    fall.value.y += distance
   }
 }
