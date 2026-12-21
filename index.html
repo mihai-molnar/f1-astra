@@ -5,13 +5,147 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#101116" />
     <title>Astra • Time Trial</title>
+    <!-- The first paint must work before the game bundle, fonts or CSS arrive. -->
+    <style>
+      body {
+        margin: 0;
+        background: #101116;
+        overflow: hidden;
+      }
+      header[inert],
+      main[inert] {
+        visibility: hidden;
+      }
+      #loading {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        overflow: hidden;
+        display: grid;
+        place-items: center;
+        color: #fafafa;
+        background: radial-gradient(ellipse at 50% 45%, #1b1e26, #0c0d12 75%);
+        text-align: center;
+        font:
+          600 14px system-ui,
+          sans-serif;
+      }
+      #loading::before,
+      #loading::after {
+        content: '';
+        position: absolute;
+        width: 110vmax;
+        height: 36vmax;
+        border-radius: 22vmax;
+        border: 1px solid #ffffff14;
+        box-shadow:
+          0 0 0 9px #111218,
+          0 0 0 10px #ff392f70,
+          0 0 0 38px #ffffff03,
+          0 0 0 39px #ffffff0f,
+          0 0 0 52px #ffffff03,
+          0 0 0 53px #ffffff0a;
+        transform: rotate(-24deg);
+      }
+      #loading::before {
+        right: 48%;
+        bottom: 76%;
+      }
+      #loading::after {
+        left: 48%;
+        top: 76%;
+      }
+      #loading > div {
+        position: relative;
+        width: min(320px, 72vw, 95vh);
+        z-index: 1;
+      }
+      #loading svg {
+        display: block;
+        width: 100%;
+      }
+      #loading strong {
+        display: block;
+        font-size: 11px;
+        letter-spacing: 0.56em;
+        padding-left: 0.56em;
+        margin: 14px 0 min(46px, 10vh);
+        color: #b7bac5;
+      }
+      #loadingMeter {
+        margin: 0 2px 15px;
+        background: #373944;
+        height: 6px;
+        overflow: hidden;
+        transform: skewX(-23deg);
+        mask-image: repeating-linear-gradient(90deg, black 0 4%, transparent 4% 5%);
+      }
+      #loadingMeter::after {
+        content: '';
+        display: block;
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(90deg, transparent, #ff3024 35%, #ff3024 95%, #ffb79b);
+        animation: rev 1.25s ease-in-out infinite;
+      }
+      @keyframes rev {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(100%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #loadingMeter::after {
+          animation: none;
+        }
+      }
+      #loadingStatus {
+        color: #ced0d9;
+      }
+      #loading button:not([hidden]) {
+        display: block;
+        margin: 14px auto 0;
+        border: 0;
+        border-radius: 8px;
+        padding: 10px 24px;
+        background: #ed3025;
+        color: white;
+        font: inherit;
+        cursor: pointer;
+      }
+    </style>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 42 32'%3E%3Cpath fill='%23ff3024' d='M0 32L20 0H32L42 32H31L25 11L13 32Z'/%3E%3C/svg%3E"
     />
   </head>
   <body>
-    <header>
+    <div id="loading">
+      <div>
+        <svg viewBox="0 0 254 38" role="img" aria-label="Astra">
+          <path fill="#ff3429" d="M0 34 24 4H36L13 34ZM18 34 40 4h7l9 30H44l-4.1-15.5L29 34Z" />
+          <g transform="translate(75 4) skewX(-12)" fill="#fafafa" fill-rule="evenodd">
+            <path id="astraA" d="M0 30 10 0H25L35 30H24L22.5 24H12L10.5 30ZM14 17H21L17.5 5Z" />
+            <path
+              d="M38 29V21Q46 23 54 23Q58 23 58 21Q58 19 54 19L47 18Q38 17 38 9Q38 -1 53 -1Q62 -1 67 1V9Q60 7 53 7Q48 7 48 9Q48 11 52 11L59 12Q68 13 68 21Q68 31 53 31Q43 31 38 29Z"
+            />
+            <path d="M70 0H101V8H91V30H80V8H70Z" />
+            <path
+              d="M105 30V0H124Q136 0 136 10Q136 17 130 19L138 30H126L120 21H116V30ZM116 14H121Q125 14 125 10Q125 7 121 7H116Z"
+            />
+            <use href="#astraA" x="140" />
+          </g>
+        </svg>
+        <strong>TIME TRIAL</strong>
+        <div id="loadingMeter" aria-hidden="true"></div>
+        <div id="loadingStatus" role="status">Loading game…</div>
+        <button type="button" id="retryLoad" hidden>Retry</button>
+        <noscript>Enable JavaScript to play Astra.</noscript>
+      </div>
+    </div>
+    <header inert>
       <div class="brand">
         <svg viewBox="0 0 58 34" aria-hidden="true">
           <path
@@ -46,7 +180,7 @@
         </button>
       </nav>
     </header>
-    <main data-state="ready">
+    <main data-state="ready" inert>
       <canvas id="world" aria-label="Race circuit"></canvas>
       <div class="vignette"></div>
       <section id="timing" class="panel">
@@ -129,6 +263,11 @@
       </form>
       <div id="content"></div>
     </dialog>
-    <script type="module" src="/src/main.js"></script>
+    <script>
+      // Offer recovery even if the entry script itself never arrives.
+      document.getElementById('retryLoad').onclick = () => location.reload()
+      setTimeout(() => document.getElementById('retryLoad')?.removeAttribute('hidden'), 15000)
+    </script>
+    <script type="module" src="/src/boot.js"></script>
   </body>
 </html>

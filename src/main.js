@@ -71,6 +71,7 @@ history.replaceState(null, '', url)
 let lightning = localStorage.astraLightning !== 'false'
 let guide = localStorage.astraGuide !== 'false'
 const track = circuit(seed, weather)
+$('#loadingStatus').textContent = 'Preparing ' + track.name + '…'
 let run
 const active = () => run?.phase === 'timed' || run?.phase === 'runup' || run?.runoff > 0
 const picker = $('#weather select')
@@ -410,7 +411,7 @@ const binds = {
   ArrowRight: 8,
 }
 window.onkeydown = (e) => {
-  if (dialog.open || e.target.closest?.('select')) return
+  if (main.inert || dialog.open || e.target.closest?.('select')) return
   if (binds[e.code]) {
     e.preventDefault()
     held.set(e.code, binds[e.code])
@@ -562,4 +563,9 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) audio?.silence()
   last = performance.now()
 })
+// Render the grid under the loading screen before accepting input. The
+// leaderboard can finish connecting independently of the first frame.
+$('#loadingStatus').textContent = 'Rendering starting grid…'
+frame(performance.now())
+await new Promise(requestAnimationFrame)
 setAnimationLoop(frame)

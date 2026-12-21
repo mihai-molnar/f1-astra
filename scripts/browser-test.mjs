@@ -33,6 +33,33 @@ try {
       'http://127.0.0.1:' + previewServer.httpServer.address().port + '/f1-astra'
     : (await once(server.stdout, 'data'))[0].toString().trim().split(' ').at(-1)
   browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
+  // Hold back the game bundle to check the HTML-only loading state, then
+  // simulate a lost connection and verify Retry reopens the same circuit.
+  if (!live) {
+    const loading = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      reducedMotion: 'reduce',
+    })
+    let fail
+    const blocked = new Promise((resolve) => (fail = resolve))
+    await loading.route('**/assets/main-*.js', async (route) => {
+      await blocked
+      await route.abort()
+    })
+    await loading.goto(base + '/?seed=' + seed, { waitUntil: 'commit' })
+    await loading.locator('#loadingStatus').waitFor()
+    assert.equal(await loading.locator('#start').isVisible(), false)
+    await loading.keyboard.press('Enter')
+    fail()
+    const retry = loading.getByRole('button', { name: 'Retry', exact: true })
+    await retry.waitFor({ timeout: 5000 })
+    await loading.unrouteAll()
+    await retry.click()
+    await loading.locator('#start').waitFor()
+    assert.equal(await loading.locator('#seed').textContent(), '#' + seed)
+    assert.equal(await loading.locator('#loading').count(), 0)
+    await loading.close()
+  }
   const errors = []
   async function visit(url, name) {
     const page = await browser.newPage({ viewport: { width: 980, height: 650 } })
@@ -47,6 +74,7 @@ try {
     await page.goto(url)
     const canvas = page.locator('#world[data-renderer]')
     await canvas.waitFor()
+    await page.locator('#loading').waitFor({ state: 'detached' })
     const backend = await canvas.getAttribute('data-renderer')
     if (process.argv.includes('--webgl')) assert.equal(backend, 'WebGL 2')
     if (process.argv.includes('--webgpu')) assert.equal(backend, 'WebGPU')
@@ -205,6 +233,7 @@ try {
   console.log('Verified a shared rain lap, weather-specific sectors and mobile heavy rain selection.')
   await a.waitForSelector('.empty')
   assert.equal(await livery.inputValue(), 'Merceden')
+  await a.locator('#loading').waitFor({ state: 'detached' })
   await a.keyboard.press('Enter')
   await a.keyboard.down('ArrowLeft')
   await a.locator('#status').filter({ hasText: 'Off track' }).waitFor()
