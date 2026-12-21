@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { conditions, boardKey } from './src/weather.js'
 import { durations } from './src/sectors.js'
 import { circuit, seedPattern, replay } from './src/race.js'
 
@@ -53,7 +54,10 @@ async function api(req, res, url) {
   if (!/^[a-f0-9]{32}$/.test(token)) return json(res, 400, { error: 'Missing driver ID' })
   const id = createHash('sha256').update(token).digest('hex')
   const seed = url.searchParams.get('seed') || ''
-  if (!seedPattern.test(seed)) return json(res, 400, { error: 'Invalid seed' })
+  const weather = url.searchParams.get('weather') ?? 'dry'
+  if (!seedPattern.test(seed) || !Object.hasOwn(conditions, weather))
+    return json(res, 400, { error: 'Invalid track' })
+  const key = boardKey(seed, weather)
   if (req.method === 'POST') {
     let raw = ''
     req.setEncoding('utf8')
@@ -65,18 +69,18 @@ async function api(req, res, url) {
     if (typeof name !== 'string' || !name.trim() || name.length > 16)
       return json(res, 400, { error: 'Invalid driver name' })
     if (inputs !== undefined) {
-      const crossings = replay(circuit(seed), inputs)
+      const crossings = replay(circuit(seed, weather), inputs)
       if (!crossings) return json(res, 422, { error: 'Lap could not be verified' })
-      save.run(seed, id, crossings[2])
-      durations(crossings).forEach((ms, i) => saveSplit.run(seed, id, i + 1, ms))
+      save.run(key, id, crossings[2])
+      durations(crossings).forEach((ms, i) => saveSplit.run(key, id, i + 1, ms))
     }
     rename.run(id, name.trim())
   }
-  const rows = board.all(id, seed)
+  const rows = board.all(id, key)
   json(res, 200, {
     rows: rows.slice(0, 10),
-    records: [1, 2, 3].map((i) => fastest.get(seed, i) ?? null),
-    personal: personal.all(seed, id).map((r) => r.ms),
+    records: [1, 2, 3].map((i) => fastest.get(key, i) ?? null),
+    personal: personal.all(key, id).map((r) => r.ms),
     me: rows.find((r) => r.mine),
     ip: /^(localhost|127\.0\.0\.1)(:|$)/.test(req.headers.host) ? ip : undefined,
   })

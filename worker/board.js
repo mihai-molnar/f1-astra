@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
+import { conditions, boardKey } from '../src/weather.js'
 import { durations } from '../src/sectors.js'
 import { circuit, seedPattern, replay } from '../src/race.js'
 
@@ -6,7 +7,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url)
     const seed = url.searchParams.get('seed') || ''
-    if (url.pathname !== '/api/board' || !seedPattern.test(seed))
+    const weather = url.searchParams.get('weather') ?? 'dry'
+    if (url.pathname !== '/api/board' || !seedPattern.test(seed) || !Object.hasOwn(conditions, weather))
       return new Response(null, { status: 404 })
     if (request.headers.get('Origin') !== env.GAME_ORIGIN) return new Response(null, { status: 403 })
     const headers = {
@@ -17,12 +19,13 @@ export default {
       'Cache-Control': 'no-store',
     }
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers })
-    const room = env.TRACKS.getByName(seed)
+    const key = boardKey(seed, weather)
+    const room = env.TRACKS.getByName(key)
     if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') return room.fetch(request)
     const json = (status, data) => Response.json(data, { status, headers })
     const token = request.headers.get('X-Driver') || ''
     if (!/^[a-f0-9]{32}$/.test(token)) return json(400, { error: 'Missing driver ID' })
-    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(seed + token))
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key + token))
     const id = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('')
     if (request.method === 'GET') return json(200, await room.standings(id))
     if (request.method !== 'POST') return json(405, { error: 'Unsupported method' })
@@ -33,10 +36,10 @@ export default {
       return json(400, { error: 'Invalid name' })
     if (body.sector !== undefined) {
       if (![1, 2].includes(body.sector)) return json(400, { error: 'Invalid sector' })
-      const ok = await room.split(seed, id, body.name.trim(), body.inputs, body.sector)
+      const ok = await room.split(seed, weather, id, body.name.trim(), body.inputs, body.sector)
       return ok ? json(200, { ok }) : json(422, { error: 'Invalid split' })
     }
-    const result = await room.submit(seed, id, body.name.trim(), body.inputs)
+    const result = await room.submit(seed, weather, id, body.name.trim(), body.inputs)
     return result ? json(200, result) : json(422, { error: 'Lap could not be verified' })
   },
 }
@@ -97,8 +100,8 @@ export class TrackBoard extends DurableObject {
           .toArray()[0] ?? null,
     )
   }
-  split(seed, id, name, inputs, sector) {
-    this.track ??= circuit(seed)
+  split(seed, weather, id, name, inputs, sector) {
+    this.track ??= circuit(seed, weather)
     const crossings = replay(this.track, inputs, sector)
     if (!crossings) return false
     const ms = durations(crossings).at(-1)
@@ -109,14 +112,14 @@ export class TrackBoard extends DurableObject {
     if (!best || ms < best.ms) this.broadcast({ driver: id.slice(0, 20), name, sector, ms })
     return true
   }
-  submit(seed, id, name, inputs) {
+  submit(seed, weather, id, name, inputs) {
     let ms
     const purple = []
     if (inputs === undefined) {
       const update = this.sql.exec('UPDATE best SET name=? WHERE id=? AND name<>?', name, id, name)
       if (!update.rowsWritten) return this.standings(id)
     } else {
-      this.track ??= circuit(seed)
+      this.track ??= circuit(seed, weather)
       const crossings = replay(this.track, inputs)
       if (!crossings) return null
       ms = crossings[2]

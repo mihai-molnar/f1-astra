@@ -888,11 +888,6 @@ dialog label {
     display: none;
   }
 }
-@media (max-width: 375px) {
-  #share span {
-    display: none;
-  }
-}
 @media (max-height: 535px) and (pointer: coarse) {
   .running #telemetry {
     bottom: auto;
@@ -1064,5 +1059,143 @@ dialog label {
     box-shadow:
       0 0 0 9px #bd72ff00,
       0 0 36px #b849ff00;
+  }
+}
+
+#weather {
+  display: flex;
+  position: relative;
+  padding: 3px;
+  margin-left: auto;
+  border: 1px solid var(--line);
+  background: #08090d;
+  border-radius: 10px;
+}
+#weather button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 13px;
+  height: 32px;
+  padding: 0 12px;
+  gap: 7px;
+}
+#weather button:enabled:hover {
+  background: #ffffff10;
+  color: white;
+}
+#weather button[aria-pressed='true'] {
+  background: #292e39;
+  border-color: #ffffff21;
+  color: white;
+}
+#weather [aria-pressed='true'] svg {
+  color: #8dcaff;
+}
+#weather [data-weather='dry'][aria-pressed='true'] svg {
+  color: #ffc15c;
+}
+#weather button:disabled {
+  cursor: default;
+}
+#weather [aria-pressed='false']:disabled {
+  opacity: 0.6;
+}
+#weather label {
+  display: none;
+}
+@media (max-width: 1090px) {
+  .mode {
+    display: none;
+  }
+}
+@media (max-width: 920px) {
+  #weather button {
+    padding: 0 8px;
+  }
+  nav {
+    gap: 6px;
+  }
+  .divider {
+    display: none;
+  }
+}
+@media (max-width: 850px) {
+  #weather {
+    background: transparent;
+    border: 0;
+    padding: 0;
+  }
+  #weather button {
+    display: none;
+  }
+  #weather label {
+    display: flex;
+    align-items: center;
+    background: #292e39;
+    border: 1px solid #ffffff21;
+    border-radius: 7px;
+  }
+  #weather select {
+    appearance: none;
+    background: transparent;
+    height: 34px;
+    font-size: 12px;
+    font-weight: 650;
+    border: none;
+    border-radius: inherit;
+    padding: 0 24px 0 31px;
+    width: 122px;
+    cursor: pointer;
+  }
+  #weather option {
+    background: #292e39;
+  }
+  #weather label svg {
+    position: absolute;
+    pointer-events: none;
+  }
+  #weather label svg:first-child {
+    left: 9px;
+    color: #8dcaff;
+  }
+  #weather label svg.lucide-sun {
+    color: #ffc15c;
+  }
+  #weather label svg:last-child {
+    width: 14px;
+    right: 7px;
+  }
+  #weather select:disabled {
+    opacity: 1;
+    cursor: default;
+  }
+  #weather select:disabled + svg {
+    display: none;
+  }
+}
+@media (max-width: 735px) {
+  #new span {
+    display: none;
+  }
+}
+@media (max-width: 490px) {
+  #share span {
+    display: none;
+  }
+}
+@media (max-width: 425px) {
+  .brand {
+    font-size: 0;
+    letter-spacing: 0;
+  }
+}
+@media (max-width: 350px) {
+  header {
+    padding: 0 6px;
+  }
+  nav {
+    gap: 2px;
   }
 }

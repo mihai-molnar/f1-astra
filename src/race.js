@@ -1,5 +1,7 @@
 // Fixed-step simulation shared by the browser and the leaderboard verifier.
 // Distances in metres, angles counterclockwise, speed in metres per second.
+import { conditions } from './weather.js'
+
 export const DT = 1 / 120,
   WIDTH = 16,
   MAX_STEPS = 120 * 300
@@ -17,7 +19,10 @@ export function random(seed) {
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
 export const mod = (x, n) => ((x % n) + n) % n
 export const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
-export function circuit(seed, attempt = 0) {
+export function circuit(seed, weather = 'dry') {
+  return { ...generate(seed, 0), weather, surface: conditions[weather] }
+}
+function generate(seed, attempt) {
   const rand = random(seed + '-' + attempt),
     pick = (a) => a[Math.floor(rand() * a.length)]
   const name =
@@ -80,7 +85,7 @@ export function circuit(seed, attempt = 0) {
       0.455 * len(next),
     )
     const radius = cut / tangent
-    if (radius < 23) return circuit(seed, attempt + 1)
+    if (radius < 23) return generate(seed, attempt + 1)
     const a = blend(p, prev, cut / len(prev)),
       b = blend(p, next, cut / len(next))
     line(end, a)
@@ -110,12 +115,12 @@ export function circuit(seed, attempt = 0) {
     length += p.len
   }
   if (pts.some((p, i) => Math.abs(angleDiff(p.a, pts[(i + 1) % pts.length].a)) * 21 > p.len))
-    return circuit(seed, attempt + 1)
+    return generate(seed, attempt + 1)
   // Check that no two non-neighbouring pieces of road can overlap.
   for (let i = 0; i < pts.length; i += 9) {
     for (let j = i + 54; j < Math.min(pts.length, pts.length + i - 54); j += 9) {
       if ((pts[i].x - pts[j].x) ** 2 + (pts[i].y - pts[j].y) ** 2 < 32 ** 2)
-        return circuit(seed, attempt + 1)
+        return generate(seed, attempt + 1)
     }
   }
   return { seed, name, pts, length, turns }
@@ -127,6 +132,7 @@ export function newRun(track) {
     a: 0,
     v: 43,
     steer: 0,
+    slip: 0,
     step: 0,
     index: track.pts.length - 80,
     progress: -80,
@@ -182,13 +188,20 @@ export function tick(track, r, keys) {
   r.step++
   r.steer += clamp(turn - r.steer, -DT * 6, DT * 6)
   if (turn === 0) r.steer *= 0.84
-  const accel = brake ? -31 : gas ? 14 - 0.145 * r.v : -4.8
+  const { traction, braking, grip, wetness } = track.surface
+  const accel = brake ? -31 * braking : gas ? (14 - 0.145 * r.v) * traction : -4.8
   r.v = clamp(r.v + accel * DT, 0, 90)
   // Grip limits turn rate at speed. At parking speeds use a minimum radius.
-  const rate = Math.min(2.35, r.v / 6, 45 / Math.max(1, r.v) + 0.26)
-  r.a += r.steer * rate * DT
-  r.x += Math.cos(r.a) * r.v * DT
-  r.y += Math.sin(r.a) * r.v * DT
+  const lateral = grip * (brake ? 1 - 0.16 * wetness : 1)
+  const rate = Math.min(2.35, r.v / 6, lateral * (45 / Math.max(1, r.v) + 0.26))
+  const yaw = r.steer * rate * DT
+  r.a += yaw
+  // On water, momentum keeps carrying the car along its previous direction
+  // for a fraction of a second. Grip recovers as the car slows down.
+  const lag = wetness * Math.min(0.085, r.v * 0.0016)
+  r.slip = ((r.slip + yaw) * lag) / (lag + DT)
+  r.x += Math.cos(r.a - r.slip) * r.v * DT
+  r.y += Math.sin(r.a - r.slip) * r.v * DT
   const pos = locate(track, r.index, r.x, r.y, 5)
   const before = r.progress
   r.index = pos.index

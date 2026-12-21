@@ -1,6 +1,6 @@
 // Keep the sources running through the lap. Envelopes follow the same fixed-step
 // cues as the visuals, including the silent gap in a double scrape.
-export function raceSound(audio) {
+export function raceSound(audio, wetness = 0) {
   const output = audio.createGain()
   output.gain.value = 0
   output.connect(audio.destination)
@@ -27,6 +27,7 @@ export function raceSound(audio) {
   for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
   noise.loop = true
   const wind = layer(noise, 'lowpass', 500, 0)
+  const spray = wetness && layer(noise, 'bandpass', 2400, 0, 0.55)
   const scrape = layer(noise, 'bandpass', 3200, 0, 2.8)
   const ring = layer(noise, 'bandpass', 5800, 0, 16)
   noise.start()
@@ -51,6 +52,7 @@ export function raceSound(audio) {
     engine.frequency.setTargetAtTime(130 + rpm * 160 + speed * 0.28, now, 0.04)
     wind.frequency.setTargetAtTime(350 + 1350 * air, now, 0.1)
     wind.level.setTargetAtTime(0.115 * air ** 2, now, 0.08)
+    if (spray) spray.level.setTargetAtTime(wetness * (0.025 + 0.09 * air), now, 0.1)
     scrape.frequency.setTargetAtTime(1900 + 1800 * air, now, 0.025)
     scrape.level.setTargetAtTime(0.105 * contact, now, 0.009)
     ring.level.setTargetAtTime(0.064 * contact, now, 0.018)

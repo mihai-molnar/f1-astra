@@ -41,6 +41,25 @@ test('two drivers share a leaderboard, only best times count, other seeds are in
     durations(fast.run.sectors),
   )
 
+  const rain = 'ADR638&weather=rain'
+  const wet = drive(circuit('ADR638', 'rain'))
+  assert.equal((await send('a', fast.inputs, rain)).code, 422)
+  assert.equal((await send('a', wet.inputs, rain)).me.ms, wet.run.ms)
+  const rainyBoard = await send('b', null, rain)
+  assert.equal(rainyBoard.rows.length, 1)
+  assert.deepEqual(rainyBoard.personal, [])
+  assert.deepEqual(
+    rainyBoard.records.map((r) => r.ms),
+    durations(wet.run.sectors),
+  )
+  const heavy = drive(circuit('ADR638', 'heavy-rain'))
+  const storm = 'ADR638&weather=heavy-rain'
+  assert.equal((await send('a', null, storm)).rows.length, 0)
+  assert.equal((await send('a', heavy.inputs, storm)).me.ms, heavy.run.ms)
+  assert.equal((await send('a', null, rain)).me.ms, wet.run.ms)
+  assert.equal((await send('a', null, 'ADR638&weather=dry')).me.ms, fast.run.ms)
+  assert.equal((await send('a', null, 'ADR638&weather=unknown')).code, 400)
+
   // This circuit has a pair of lines where the slower lap wins sector three.
   const quick = drive(track, 1.07),
     lastSector = drive(track, 1.06)

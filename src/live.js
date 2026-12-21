@@ -1,7 +1,6 @@
 // The socket is read-only. Driver credentials only travel in HTTPS headers.
-export function subscribe(endpoint, seed, refresh, onLap) {
+export function subscribe(endpoint, refresh, onLap) {
   const url = new URL(endpoint)
-  url.searchParams.set('seed', seed)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   const badge = document.createElement('span')
   badge.id = 'live'

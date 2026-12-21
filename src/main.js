@@ -1,6 +1,9 @@
 import './style.css'
 import {
   createIcons,
+  Sun,
+  CloudDrizzle,
+  CloudRain,
   Volume2,
   VolumeX,
   CircleHelp,
@@ -16,6 +19,7 @@ import {
   X,
 } from 'lucide'
 import { circuit, seedPattern, newRun, tick, DT } from './race.js'
+import { conditions, trackQuery } from './weather.js'
 import { challengeBoard } from './challenge.js'
 import { durations, formatSplit, splitColor } from './sectors.js'
 import { subscribe } from './live.js'
@@ -29,6 +33,9 @@ const $ = (s) => document.querySelector(s)
 const icons = () =>
   createIcons({
     icons: {
+      Sun,
+      CloudDrizzle,
+      CloudRain,
       Volume2,
       VolumeX,
       CircleHelp,
@@ -55,10 +62,38 @@ function generate() {
 const url = new URL(location.href)
 const value = url.searchParams.get('seed')?.toUpperCase() || ''
 const seed = seedPattern.test(value) ? value : generate()
-url.search = '?seed=' + seed
+const requested = url.searchParams.get('weather')
+const weather = Object.hasOwn(conditions, requested) ? requested : 'dry'
+url.search = trackQuery(seed, weather)
 history.replaceState(null, '', url)
 let guide = localStorage.astraGuide !== 'false'
-const track = circuit(seed)
+const track = circuit(seed, weather)
+const picker = $('#weather select')
+const choices = document.querySelectorAll('[data-weather]')
+function changeWeather(next) {
+  if (active()) return
+  if (next === weather) document.activeElement?.blur()
+  else location.assign(trackQuery(seed, next))
+}
+for (const button of choices) {
+  const key = button.dataset.weather
+  button.setAttribute('aria-pressed', key === weather)
+  if (key === weather) picker.before(button.firstElementChild.cloneNode())
+  button.onclick = () => changeWeather(key)
+  picker.add(new Option(conditions[key].label, key, key === weather, key === weather))
+}
+picker.onchange = () => {
+  const next = picker.value
+  // Back navigation restores form values. Keep this page tied to its URL.
+  picker.value = weather
+  changeWeather(next)
+}
+function lockWeather(locked) {
+  picker.disabled = locked
+  for (const button of choices) button.disabled = locked
+  $('#weather').title = locked ? 'Weather is fixed during a lap' : 'Choose track weather'
+}
+lockWeather(false)
 const endpoint = import.meta.env.MODE === 'pages' ? import.meta.env.VITE_BOARD_URL : '/api/board'
 // Preserve historical replay links without uploading someone else's lap.
 const legacy = url.hash.startsWith('#lap=') && import.meta.env.MODE === 'pages'
@@ -71,7 +106,7 @@ if (challenge) {
     const join = document.createElement('button')
     join.textContent = 'Join live leaderboard'
     join.id = 'join'
-    join.onclick = () => location.assign('?seed=' + seed)
+    join.onclick = () => location.assign(url.search)
     $('.board').append(join)
   }
   if (url.hash.startsWith('#lap=') && !challenge.opponent) {
@@ -111,7 +146,8 @@ function carPreview() {
   $('#preview').replaceChildren(art)
   return art
 }
-const { render, setCarArt, effects } = createScene($('#world'), track, carPreview())
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+const { render, setCarArt, effects } = createScene($('#world'), track, carPreview(), reducedMotion)
 livery.onchange = () => {
   localStorage.astraLivery = livery.value
   setCarArt(carPreview())
@@ -131,7 +167,7 @@ function clock(ms) {
 let board,
   request = 0
 async function requestBoard(body) {
-  const resp = await fetch(endpoint + '?seed=' + seed, {
+  const resp = await fetch(endpoint + url.search, {
     headers: { 'X-Driver': token, 'Content-Type': 'application/json' },
     method: body ? 'POST' : 'GET',
     body: JSON.stringify(body),
@@ -191,7 +227,7 @@ function refresh() {
 refresh()
 if (live) {
   let notice
-  subscribe(endpoint, seed, refresh, (event) => {
+  subscribe(endpoint + url.search, refresh, (event) => {
     if (event.driver === board?.driver) return
     if (!event.sector) refresh()
     if (!event.ms) return
@@ -245,14 +281,16 @@ $('#share').onclick = () => {
       : challenge
         ? link.hash
           ? 'This link includes your driver name and best lap replay. Your friend can race your time and send their own link back.'
-          : 'Your friend will get the same track. Best times stay in each browser. Finish a lap to include your time in the link.'
+          : 'Best times stay in each browser. Finish a lap to include your time in the link.'
         : 'Race the same circuit and compare your best times on a shared leaderboard.'
   const local = !live && !challenge && ['localhost', '127.0.0.1'].includes(link.hostname)
   if (local && board?.ip) link.hostname = board.ip
   open(
     '<h2>Share ' +
       track.name +
-      '</h2><p>' +
+      '</h2><p><strong>' +
+      track.surface.label +
+      '</strong> · Your friend will get the same weather.</p><p>' +
       description +
       '</p><input readonly aria-label="Track link"><button class="light" id="copy">Copy link</button>' +
       (local
@@ -277,7 +315,7 @@ $('#share').onclick = () => {
   }
 }
 $('#new').onclick = () => {
-  const change = () => location.assign('?seed=' + generate())
+  const change = () => location.assign(trackQuery(generate(), weather))
   if (!active()) return change()
   open(
     '<h2>Leave this lap?</h2><p>Generating a new track will end the current attempt. Your saved times stay on this circuit.</p><button class="light" id="leave">New track</button>',
@@ -288,13 +326,14 @@ $('#help').onclick = () => {
   open(`<h2>How to play</h2>
   <p>Press Enter to start. The car accelerates automatically for 80 m. Hold ↑ or W as you cross the line to keep accelerating.</p>
   <p>Steer with ← → or A D. Brake with ↓ or S. Slow down before tight corners. Press R to retry.</p>
+  <p>Choose Dry, Rain or Heavy rain before starting. On wet asphalt, brake earlier and ease off the brakes before turning. The braking guide adapts to the weather. Each setting has separate records.</p>
   <p>Complete all three sectors in order. The white lines count as track. If all four wheels go beyond them, your lap is deleted.</p>
   <p>Purple means fastest on this track, green means a personal best, and yellow means no improvement. Sector records count only after a valid finish.</p>
   <label><input id="guide" type="checkbox" ${guide ? 'checked' : ''}> Show braking guide</label>
   <p>Distance boards count down in metres to the bend. The yellow board marks 50 m. Black chevrons point into the turn, and orange bollards mark the apex.</p>
   <p>Green arrows mean you can accelerate. Ease off for yellow and brake for red. Follow the arrows in the direction of the lap.</p>
   ${live ? '<p>Anyone on this track can see your name and best time. When the green Live indicator is on, you will also see other drivers finish their laps.</p>' : ''}
-  <p>Only your fastest valid lap per circuit counts. Choose your name and livery below the leaderboard. All cars perform equally. Your driver ID and livery are saved in this browser.</p>`)
+  <p>Only your fastest valid lap for each circuit and weather setting counts. Choose your name and livery below the leaderboard. All cars perform equally. Your driver ID and livery are saved in this browser.</p>`)
   $('#guide').onchange = (e) => {
     guide = e.target.checked
     localStorage.astraGuide = guide
@@ -309,7 +348,7 @@ function soundIcon() {
 }
 function sound() {
   if (muted || !window.AudioContext) return
-  audio ??= raceSound(new AudioContext())
+  audio ??= raceSound(new AudioContext(), track.surface.wetness)
   audio.resume()
 }
 $('#sound').onclick = () => {
@@ -336,6 +375,7 @@ function start() {
   last = performance.now()
   document.activeElement?.blur()
   main.classList.add('running')
+  lockWeather(true)
   $('#result').hidden = true
   sound()
 }
@@ -383,6 +423,7 @@ async function finish() {
     reason = $('#reason'),
     attempt = run
   main.classList.remove('running')
+  lockWeather(false)
   $('#result').hidden = false
   $('#start span').textContent = 'Retry lap'
   audio?.silence()
@@ -436,6 +477,8 @@ function hud() {
   if (!muted && active() && !dialog.open && !document.hidden) audio?.update(speed, rpm, effects.cues)
 }
 let dirty = true
+let idleTime = 0
+reducedMotion.onchange = () => (dirty = true)
 window.addEventListener('resize', () => (dirty = true))
 function crossSector(i) {
   const ms = durations(run.sectors)[i]
@@ -469,8 +512,16 @@ function frame(now) {
     dirty = true
   }
   if (dirty) {
+    idleTime = 0
     dirty = render(run, dt, guide)
     hud()
+  } else if (track.surface.wetness && !reducedMotion.matches && !dialog.open && !document.hidden) {
+    // Keep rain moving on the grid and results screen without redrawing the HUD.
+    idleTime += dt
+    if (idleTime >= 1 / 30 - 0.001) {
+      render(run, idleTime, guide)
+      idleTime = 0
+    }
   }
   requestAnimationFrame(frame)
 }

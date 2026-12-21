@@ -6,18 +6,20 @@ A top-down Three.js time trial with generated circuits and a shared SQLite leade
 
 [Open Astra](https://mihai-molnar.github.io/f1-astra/) or [try Santa Marina](https://mihai-molnar.github.io/f1-astra/?seed=ADR638).
 
-Select **Share track** and send the link to a friend. Everyone on that seed sees the same leaderboard. A green **Live** indicator means the browser is connected. Each valid finish sends the driver's name and time to the other browsers on that track, even when it does not improve the standings. The board keeps each driver's fastest lap. Names and times are public to anyone with the seed.
+Choose **Dry**, **Rain** or **Heavy rain** in the header before starting a lap. Changing weather keeps the layout. **New track** keeps the weather. Rain reduces acceleration and grip, lengthens braking distances and makes the car slide wider through turns. Brake early and ease off before turning. The braking guide adjusts to the conditions.
 
-**Sector timing** compares each split against all valid laps on the same circuit. Purple marks a new track record, green a new personal best, and yellow a split that did not improve your best. A slower lap can still win a sector. The server verifies the controls up to each potential purple split in S1 and S2 and broadcasts a provisional notification. Only a verified finish saves sector records. Earlier lap totals remain on the leaderboard, but have no stored splits.
+Select **Share track** and send the link to a friend. The link includes the weather. Everyone on the same circuit in the same conditions sees the same leaderboard and sector records. Links without a weather setting open the original dry track. A green **Live** indicator means the browser is connected. Each valid finish sends the driver's name and time to the other browsers on that track, even when it does not improve the standings. The board keeps each driver's fastest lap. Names and times are public to anyone with the seed.
+
+**Sector timing** compares each split against all valid laps on the same circuit in the same weather. Purple marks a new track record, green a new personal best, and yellow a split that did not improve your best. A slower lap can still win a sector. The server verifies the controls up to each potential purple split in S1 and S2 and broadcasts a provisional notification. Only a verified finish saves sector records. Earlier lap totals remain on the leaderboard, but have no stored splits.
 
 Legacy links containing `#lap=` still open the original browser-only replay challenge. Open the seed without the fragment to join the live board. Local records are not automatically published.
 
 ## Live deployment
 
-Cloudflare serves the API and a read-only WebSocket stream at `https://astra-live-board.f1-astra.workers.dev/api/board`. Each track uses a separate SQLite-backed Durable Object. The server verifies submitted controls and stores a per-track driver identifier, name, fastest lap and personal best for each sector. Driver tokens are sent in HTTPS headers and never broadcast.
+Cloudflare serves the API and a read-only WebSocket stream at `https://astra-live-board.f1-astra.workers.dev/api/board`. Each combination of circuit and weather uses a separate SQLite-backed Durable Object. The server verifies submitted controls and stores a per-track driver identifier, name, fastest lap and personal best for each sector. Driver tokens are sent in HTTPS headers and never broadcast.
 
 - Pushes to `main` test and deploy the client to GitHub Pages. The public GitHub Actions variable `VITE_BOARD_URL` supplies the API URL. Omit it for a browser-only build. Never put credentials in this variable.
-- Run `npx wrangler deploy` after Worker or shared simulation changes. The Worker uses the origin configured in `wrangler.jsonc`. Keep the simulation consistent across both deployments.
+- Run `npx wrangler deploy` after Worker or shared simulation changes. The Worker uses the origin configured in `wrangler.jsonc`. Deploy the Worker before publishing a client that adds weather settings so the server can verify wet laps and keep records separate.
 - Run `npm run test:pages` to test replay challenges. For local live testing, start `npx wrangler dev --local --port 8793 --var GAME_ORIGIN:http://127.0.0.1:4173` in one terminal and run `npm run test:live` in another. This uses two Chrome sessions and checks live delivery without a refresh.
 
 ## Run locally with the Node leaderboard
@@ -55,4 +57,4 @@ The car accelerates automatically from 80 metres before the line. Timing starts 
 - `npm run test:browser` builds and runs two simulated drivers through Chrome using Playwright. It requires an installed Google Chrome and uses a separate in-memory database.
 - `PORT` overrides port 5173. `ASTRA_DB` overrides the default database path of `data/astra.sqlite`. Keep that file across deployments. Use a single Node process with the SQLite file on local disk.
 
-The server replays the submitted control inputs at 120 Hz, checks track limits and computes the result. It retains each driver's fastest valid time on each seed. The anonymous driver token is stored in browser local storage and is specific to the origin and browser profile. Clearing site data or switching browsers creates a new driver. Names are public on the leaderboard and can be changed. This is designed for friendly competition. Replay validation cannot distinguish automated controls from a human driver.
+The server replays the submitted control inputs at 120 Hz, checks track limits and computes the result. It retains each driver's fastest valid time for each seed and weather setting. The anonymous driver token is stored in browser local storage and is specific to the origin and browser profile. Clearing site data or switching browsers creates a new driver. Names are public on the leaderboard and can be changed. This is designed for friendly competition. Replay validation cannot distinguish automated controls from a human driver.

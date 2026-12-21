@@ -1,3 +1,4 @@
+import { boardKey } from './weather.js'
 import { durations } from './sectors.js'
 import { MAX_STEPS, replay, verify } from './race.js'
 
@@ -56,7 +57,7 @@ export function decodeLap(track, code) {
 }
 
 export function challengeBoard(track, hash) {
-  const key = 'astra:lap:' + track.seed
+  const key = 'astra:lap:' + boardKey(track.seed, track.weather)
   let best = decodeLap(track, localStorage.getItem(key))
   const opponent = decodeLap(track, hash.slice(5))
   const rival = opponent && durations(replay(track, opponent.inputs))

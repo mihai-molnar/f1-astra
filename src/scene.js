@@ -5,15 +5,17 @@ import * as art from './art.js'
 import { speedGuide } from './guide.js'
 import * as props from './furniture.js'
 import { trackside, atDistance } from './trackside.js'
+import { rainfall } from './rain.js'
 import { carEffects } from './effects.js'
 
-export function createScene(canvas, track, carArt) {
+export function createScene(canvas, track, carArt, reducedMotion) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false })
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 200)
+  const { wetness } = track.surface
+  const rain = wetness && rainfall(scene, wetness)
   const rng = random(track.seed)
   const { boards, bends, runoff, landmarks } = trackside(track)
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   function texture(source) {
     const map = new T.CanvasTexture(source)
     map.colorSpace = T.SRGBColorSpace
@@ -69,7 +71,7 @@ export function createScene(canvas, track, carArt) {
     geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
     mesh(geo, mat, z)
   }
-  const asphalt = asphaltMaterial(texture(art.asphalt()))
+  const asphalt = asphaltMaterial(texture(art.asphalt()), wetness)
   ribbon(asphalt.material, 0, 22, 32, 0.1)
   decal(material(art.grid(), true), 0, 0, 48, 16, 0.2)
   const solid = (color, opacity = 1) =>
@@ -116,6 +118,14 @@ export function createScene(canvas, track, carArt) {
     }),
     true,
   )
+  if (wetness) {
+    // Cool the scenery under cloud cover, keeping signs, the car and guide vivid.
+    const overcast = new T.Color(0x899eb9)
+    for (const mat of [lawn, gravel, rail, pit, grandstand, ...compounds.values(), ...sprites])
+      mat.color.lerp(overcast, wetness)
+    shade.opacity *= 1 - wetness * 0.8
+    treeShadow.opacity *= 1 - wetness * 0.7
+  }
   // Group trees by texture so each group takes one draw call.
   const trees = sprites.map(() => [])
   for (const p of track.pts) {
@@ -188,7 +198,9 @@ export function createScene(canvas, track, carArt) {
   }
   const shadow = decal(material(carArt, true, 0x060711, 0.66), 0, 0, 6.12, 2.7, 0.8)
   const car = decal(material(carArt, true), 0, 0, 6, 2.6, 1)
-  const effects = carEffects()
+  const effects = carEffects(Math.random, wetness)
+  const lamp = wetness && decal(material(art.rainLight(), true), 0, 0, 1.85, 1.85, 1.1)
+  if (lamp) lamp.material.blending = T.AdditiveBlending
   const exhaust = decal(material(art.exhaust(), true), 0, 0, 1, 1, 0.95)
   exhaust.material.blending = T.AdditiveBlending
   // One draw per trail, with enough instances for its maximum lifetime at 120 Hz.
@@ -226,6 +238,13 @@ export function createScene(canvas, track, carArt) {
     scale.set(p.size * (1 - 0.6 * t), p.width * (1 - 0.45 * t), 1)
     colors.setXYZW(i, 1, 1 - 0.94 * t, (1 - t) ** 4, 1 - t * t)
   })
+  const drawSpray =
+    wetness &&
+    trail(material(art.spray(), true), effects.spray, 0.92, 136, (scale, colors, i, p, t) => {
+      const width = 0.65 + p.size * Math.sqrt(t)
+      scale.set(1.7 * width, width, 1)
+      colors.setXYZW(i, 1, 1, 1, p.opacity * (1 - t) ** 2)
+    })
   const drawSmoke = trail(
     material(art.tyreSmoke(), true),
     effects.smoke,
@@ -274,9 +293,10 @@ export function createScene(canvas, track, carArt) {
       arrow.rotation.z = p.a
       const delta = limits[j] - run.v
       arrow.material.color.setHex(delta < 0 ? 0xff382c : delta < 6 ? 0xffca36 : 0x55ffb0)
-      arrow.material.opacity = (delta > 6 ? 0.44 : 0.95) * Math.min(1, (20 - i) / 6)
+      arrow.material.opacity = (delta > 6 ? 0.44 + 0.22 * wetness : 0.95) * Math.min(1, (20 - i) / 6)
     })
   }
+  let rainTime = 0
   let rotation = -0.49,
     settled = 0
   function resize() {
@@ -301,7 +321,20 @@ export function createScene(canvas, track, carArt) {
     if (ended && settled > 0) effects.advance(dt)
     const motion = run && !ended && !reducedMotion.matches
     const { rumble, flash } = effects.cues
-    asphalt.update(x, y, a, step * DT, motion ? clamp((v - 18) / 42, 0, 1) : 0)
+    if (rain) {
+      if (!reducedMotion.matches) rainTime += dt
+      rain(canvas.clientWidth, canvas.clientHeight, dt, ended ? 0 : v, reducedMotion.matches)
+      lamp.position.set(x - 2.84 * Math.cos(a), y - 2.84 * Math.sin(a), 1.1)
+      lamp.material.opacity = reducedMotion.matches ? 1 : 0.72 + 0.28 * Math.cos(9 * rainTime)
+      drawSpray()
+    }
+    asphalt.update(
+      x,
+      y,
+      a,
+      rain ? rainTime : step * DT,
+      motion && !wetness ? clamp((v - 18) / 42, 0, 1) : 0,
+    )
     settled = ended ? Math.min(1, settled + dt * 1.7) : 0
     const ease = settled * settled * (3 - 2 * settled)
     const h = near + (far - near) * blend * (1 - ease * 0.65),

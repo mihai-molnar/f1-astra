@@ -57,3 +57,39 @@ test('invalid, incomplete, forged and overlong attempts are rejected', () => {
     assert.equal(verify(track, inputs), null)
   }
 })
+
+test('rain leaves the layout intact and progressively reduces traction, braking and cornering grip', () => {
+  const rain = circuit(track.seed, 'rain')
+  const heavy = circuit(track.seed, 'heavy-rain')
+  assert.deepEqual(heavy.pts, track.pts)
+  assert.deepEqual(rain.turns, track.turns)
+  function sample(c, mask) {
+    const run = newRun(c)
+    while (run.phase === 'runup') tick(c, run, 0)
+    run.v = 50
+    for (let i = 0; i < 30; i++) tick(c, run, mask)
+    return run
+  }
+  assert.ok(sample(track, 1).v > sample(rain, 1).v)
+  assert.ok(sample(rain, 1).v > sample(heavy, 1).v)
+  assert.ok(sample(track, 2).v < sample(rain, 2).v)
+  assert.ok(sample(rain, 2).v < sample(heavy, 2).v)
+  assert.ok(sample(track, 4).y > sample(rain, 4).y)
+  assert.ok(sample(rain, 4).y > sample(heavy, 4).y)
+  assert.equal(sample(track, 4).slip, 0)
+  assert.ok(sample(heavy, 4).slip > 0)
+})
+
+test('the wet braking guide produces repeatable laps under both rain settings', () => {
+  const dry = drive(track)
+  let previous = dry.run.ms
+  for (const weather of ['rain', 'heavy-rain']) {
+    const wet = circuit(track.seed, weather)
+    const { run, inputs } = drive(wet)
+    assert.equal(run.phase, 'finish')
+    assert.ok(run.ms > previous)
+    assert.equal(verify(wet, inputs), run.ms)
+    assert.equal(verify(wet, dry.inputs), null)
+    previous = run.ms
+  }
+})

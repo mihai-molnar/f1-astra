@@ -37,6 +37,9 @@ try {
   async function visit(url, name) {
     const page = await browser.newPage({ viewport: { width: 980, height: 650 } })
     page.on('pageerror', (err) => errors.push(err.message))
+    page.on('console', (m) => {
+      if (m.type() === 'error' && m.text().includes('Shader Error')) errors.push(m.text())
+    })
     await page.goto(url)
     if (live) await page.waitForSelector('#live.online', { timeout: 12000 })
     await page.locator('#driver').click()
@@ -59,7 +62,8 @@ try {
         assert.equal(await observer.locator('.rank').count(), 0)
       })
     }
-    const { inputs, run } = drive(circuit(seed), pace)
+    const weather = new URL(page.url()).searchParams.get('weather') || 'dry'
+    const { inputs, run } = drive(circuit(seed, weather), pace)
     assert.equal(run.phase, 'finish')
     // Run the real browser update loop with repeatable 50 ms keyboard samples.
     await page.evaluate(async (samples) => {
@@ -72,6 +76,7 @@ try {
       }
       await new Promise((resolve) => raf(resolve))
       document.querySelector('#start').click()
+      if (document.querySelector('#weather :enabled')) throw Error('Weather changed during a lap')
       let seen = 0
       for (const [keys, steps] of samples) {
         ;['KeyW', 'KeyS', 'KeyA', 'KeyD'].forEach((code, i) =>
@@ -146,8 +151,40 @@ try {
   else await a.reload()
   await a.waitForSelector('.rank:nth-child(2)')
   assert.deepEqual(await a.locator('.mine span').allTextContents(), ['Andrea'])
+  await b.locator('[data-weather="rain"]').click()
+  await b.waitForURL((u) => u.search === '?seed=' + seed + '&weather=rain' && !u.hash)
+  await b.waitForSelector('.empty')
+  assert.equal(await b.locator('#splits b').count(), 0)
+  async function openWetLink() {
+    await b.locator('#share').click()
+    const link = new URL(await b.locator('#content input').inputValue())
+    await b.keyboard.press('Escape')
+    assert.equal(link.search, '?seed=' + seed + '&weather=rain')
+    // Keep the test on loopback even when the server suggests a LAN address.
+    await a.goto(base + '/' + link.search + link.hash)
+    await a.waitForSelector('[data-weather="rain"][aria-pressed=true]')
+    if (live) await a.waitForSelector('#live.online')
+  }
+  if (live) await openWetLink()
+  await race(b, 1, live ? a : null)
+  if (!live) await openWetLink()
+  await a.locator('.rank').filter({ hasText: 'Alex' }).waitFor()
+  const wetSplits = durations(drive(circuit(seed, 'rain')).run.sectors).map(formatSplit)
+  assert.deepEqual(await a.locator('#splits b').allTextContents(), wetSplits)
+  await a.setViewportSize({ width: 390, height: 844 })
+  const picker = a.getByRole('combobox', { name: 'Weather' })
+  await picker.selectOption('heavy-rain')
+  await a.waitForURL((u) => u.search === '?seed=' + seed + '&weather=heavy-rain' && !u.hash)
+  await a.waitForSelector('.empty')
+  await a.goBack()
+  assert.equal(await picker.inputValue(), 'rain')
+  await a.goForward()
+  assert.equal(await picker.inputValue(), 'heavy-rain')
   await a.locator('#new').click()
-  await a.waitForURL((u) => u.search !== '?seed=' + seed)
+  await a.waitForURL(
+    (u) => u.searchParams.get('seed') !== seed && u.searchParams.get('weather') === 'heavy-rain',
+  )
+  console.log('Verified a shared rain lap, weather-specific sectors and mobile heavy rain selection.')
   await a.waitForSelector('.empty')
   assert.equal(await livery.inputValue(), 'Merceden')
   await a.keyboard.press('Enter')

@@ -174,3 +174,24 @@ test('hard braking smokes both front wheels, favouring the inside tyre, then fad
   effects.step(car, 2)
   assert.equal(effects.smoke.length, 0)
 })
+
+test('wet tyres throw two trails of spray at speed instead of dry braking smoke', () => {
+  const light = carEffects(() => 0.5, 0.55)
+  const heavy = carEffects(() => 0.5, 1)
+  for (const effects of [light, heavy]) {
+    effects.step({ ...car, v: 0 }, 1)
+    assert.equal(effects.spray.length, 0)
+    effects.step(car, 1)
+    const [left, right] = effects.spray
+    assert.ok(left.x < car.x && right.x < car.x)
+    assert.ok(left.vy < 0 && right.vy > 0)
+    steps(effects, car, 2, 25)
+    assert.equal(effects.smoke.length, 0)
+    assert.equal(effects.skids.length, 0)
+  }
+  assert.ok(heavy.spray[0].opacity > light.spray[0].opacity)
+  heavy.advance(1)
+  light.reset()
+  assert.equal(heavy.spray.length, 0)
+  assert.equal(light.spray.length, 0)
+})

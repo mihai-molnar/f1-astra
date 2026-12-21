@@ -18,17 +18,18 @@ const patterns = [
 
 // Step alongside the car so a slow frame still leaves a continuous trail.
 // Particles stay in world space as the car steers and the camera rotates.
-export function carEffects(random = Math.random) {
+export function carEffects(random = Math.random, wetness = 0) {
   const sparks = [],
+    spray = [],
     smoke = [],
     skids = []
-  const trails = [sparks, smoke]
+  const trails = [sparks, smoke, spray]
   const cues = {}
   let pattern, metresToSpark, elapsed, bias, braking, onKerb
   let gear, previousAxle
 
   function reset() {
-    sparks.length = smoke.length = skids.length = 0
+    sparks.length = spray.length = smoke.length = skids.length = 0
     cues.scrape = cues.rumble = cues.flash = 0
     gear = previousAxle = null
     // Remember the previous pattern across retries, but cancel any active burst.
@@ -110,6 +111,30 @@ export function carEffects(random = Math.random) {
       }
     }
 
+    // Water fans out from the rear wheels and hangs in the air behind the car.
+    // In the wet, displaced water replaces dry lock-up smoke and rubber marks.
+    if (wetness) {
+      const force = clamp((v - 4) / 55, 0, 1)
+      if (!force) return
+      for (const side of [-1, 1]) {
+        const spread = side * (1 + force * (2 + 6 * random()))
+        const carry = v * (0.08 + 0.22 * random())
+        spray.push({
+          x: x - c * 1.98 - s * side * 0.88,
+          y: y - s * 1.98 + c * side * 0.88,
+          vx: c * carry - s * spread,
+          vy: s * carry + c * spread,
+          angle: a - side * (0.1 + random() * 0.35),
+          spin: random() - 0.5,
+          size: (2 + 4 * random()) * force * wetness,
+          opacity: (0.24 + random() * 0.46) * wetness * force,
+          age: 0,
+          life: (0.18 + 0.36 * wetness) * (0.5 + 0.5 * random()),
+        })
+      }
+      return
+    }
+
     // Digital brakes: require a sustained press at speed. The unloaded
     // inside front tyre locks more readily when braking into a turn.
     braking = brake && v > 24 ? braking + 1 : 0
@@ -152,5 +177,5 @@ export function carEffects(random = Math.random) {
       })
     }
   }
-  return { sparks, smoke, skids, cues, reset, step, advance }
+  return { sparks, spray, smoke, skids, cues, reset, step, advance }
 }

@@ -290,3 +290,29 @@ export function exhaust() {
     c.fill(new Path2D('M171 40Q155 31 88 34L104 41L2 47L66 54L50 62Q138 67 171 56Z'))
   })
 }
+
+export function spray() {
+  return paint(128, 128, (c, r) => {
+    const mist = c.createRadialGradient(64, 64, 0, 64, 64, 60)
+    mist.addColorStop(0, '#d7eaffad')
+    mist.addColorStop(0.55, '#bfdcf84d')
+    mist.addColorStop(1, '#bfdcf800')
+    box(c, 0, 0, 128, 128, mist)
+    for (let i = 0; i < 145; i++) {
+      const x = r() * 105
+      const y = 64 + (r() - r()) * 60
+      box(c, x, y, 3 + r() * 18, 0.8 + r() * 2, '#edfaffad')
+    }
+  })
+}
+
+export function rainLight() {
+  return paint(128, 128, (c) => {
+    const glow = c.createRadialGradient(64, 64, 3, 64, 64, 64)
+    glow.addColorStop(0, '#ff3421')
+    glow.addColorStop(0.28, '#ff15109e')
+    glow.addColorStop(1, '#ff020000')
+    box(c, 0, 0, 128, 128, glow)
+    box(c, 57, 52, 14, 24, '#ffe2cd')
+  })
+}
