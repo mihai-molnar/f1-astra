@@ -616,6 +616,13 @@ p {
   margin: 0;
   font-size: 13px;
 }
+#result #damage {
+  color: #ffc15c;
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 4px;
+  max-width: 235px;
+}
 dialog {
   background: #16181f;
   width: min(410px, 94vw);

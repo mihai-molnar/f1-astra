@@ -26,6 +26,8 @@ import { subscribe } from './live.js'
 import { minimap } from './minimap.js'
 import { gearAt } from './effects.js'
 import { raceSound } from './sound.js'
+import { driveOff } from './runoff.js'
+import { trackside } from './trackside.js'
 import { createScene } from './scene.js'
 import { formula, liveries } from './car.js'
 
@@ -147,7 +149,14 @@ function carPreview() {
   return art
 }
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-const { render, setCarArt, effects } = createScene($('#world'), track, carPreview(), reducedMotion)
+const scenery = trackside(track)
+const { render, setCarArt, effects } = createScene(
+  $('#world'),
+  track,
+  carPreview(),
+  reducedMotion,
+  scenery,
+)
 livery.onchange = () => {
   localStorage.astraLivery = livery.value
   setCarArt(carPreview())
@@ -327,7 +336,8 @@ $('#help').onclick = () => {
   <p>Press Enter to start. The car accelerates automatically for 80 m. Hold ↑ or W as you cross the line to keep accelerating.</p>
   <p>Steer with ← → or A D. Brake with ↓ or S. Slow down before tight corners. Press R to retry.</p>
   <p>Choose Dry, Rain or Heavy rain before starting. On wet asphalt, brake earlier and ease off the brakes before turning. The braking guide adapts to the weather. Each setting has separate records.</p>
-  <p>Complete all three sectors in order. The white lines count as track. If all four wheels go beyond them, your lap is deleted.</p>
+  <p>Too much speed, throttle or braking in a wet bend can start a spin. As the rear steps out, steer briefly against the rotation and ease off the pedals.</p>
+  <p>Complete all three sectors in order. The white lines count as track. If all four wheels go beyond them, timing stops. You can still steer and brake for 1.8 seconds. Press R to restart with a fresh car.</p>
   <p>Purple means fastest on this track, green means a personal best, and yellow means no improvement. Sector records count only after a valid finish.</p>
   <label><input id="guide" type="checkbox" ${guide ? 'checked' : ''}> Show braking guide</label>
   <p>Distance boards count down in metres to the bend. The yellow board marks 50 m. Black chevrons point into the turn, and orange bollards mark the apex.</p>
@@ -363,7 +373,7 @@ let run,
   inputs,
   last = performance.now(),
   accumulator = 0
-const active = () => run?.phase === 'timed' || run?.phase === 'runup'
+const active = () => run?.phase === 'timed' || run?.phase === 'runup' || run?.runoff > 0
 const held = new Map()
 function start() {
   effects.reset()
@@ -430,6 +440,15 @@ async function finish() {
   $('#time').textContent = clock(run.ms)
   $('#outcome').textContent = valid ? 'Lap complete' : 'Lap deleted'
   $('#outcome').classList.toggle('bad', !valid)
+  $('#damage').hidden = !run.lost?.size
+  if (run.lost) {
+    const labels = []
+    if (run.lost.has('frontWing')) labels.push('front wing')
+    if (run.lost.has('rearWing')) labels.push('rear wing')
+    const wheels = run.lost.size - labels.length
+    if (wheels) labels.push(wheels === 1 ? 'one wheel' : wheels + ' wheels')
+    $('#damage').textContent = 'Lost ' + new Intl.ListFormat('en').format(labels)
+  }
   reason.textContent = valid ? 'Verifying lap…' : run.reason
   if (valid) {
     const pb = board?.me?.ms ?? Infinity
@@ -450,6 +469,7 @@ function hud() {
     gear = gearAt(run?.v || 0),
     rpm = (speed % 41) / 41
   $('#clock').textContent = clock(run?.ms || 0)
+  $('#status').textContent = run?.runoff ? 'Off track' : 'Lap time'
   $('#speed').textContent = speed
   $('#gear').textContent = run ? gear : 'N'
   $('#position').setAttribute('cx', mx(run?.x || 0))
@@ -474,6 +494,7 @@ function hud() {
     $('#announce').textContent =
       'S' + n + '  •  ' + formatSplit(durations(run.sectors).at(-1)) + '  •  ' + label
   }
+  if (run?.runoff || (run?.sliding && active())) $('#announce').hidden = true
   if (!muted && active() && !dialog.open && !document.hidden) audio?.update(speed, rpm, effects.cues)
 }
 let dirty = true
@@ -499,13 +520,16 @@ function frame(now) {
     let mask = 0
     for (const key of held.values()) mask |= key
     while (accumulator >= DT && active()) {
-      const prev = inputs.at(-1)
-      if (prev && prev[0] === mask) prev[1]++
-      else inputs.push([mask, 1])
-      const previous = run.sectors.length
-      tick(track, run, mask)
+      if (run.runoff) driveOff(track, scenery, run, mask)
+      else {
+        const prev = inputs.at(-1)
+        if (prev && prev[0] === mask) prev[1]++
+        else inputs.push([mask, 1])
+        const previous = run.sectors.length
+        tick(track, run, mask)
+        if (run.sectors.length > previous) crossSector(previous)
+      }
       effects.step(run, mask)
-      if (run.sectors.length > previous) crossSector(previous)
       accumulator -= DT
     }
     if (!active()) finish()

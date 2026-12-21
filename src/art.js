@@ -316,3 +316,18 @@ export function rainLight() {
     box(c, 57, 52, 14, 24, '#ffe2cd')
   })
 }
+
+// A dark channel with raised, uneven lips where the tyres pushed gravel aside.
+export function gravelRut() {
+  return paint(48, 96, (c, r) => {
+    for (let i = 0; i < 48; i++) {
+      const edge = 12 + r() * 6
+      box(c, i, edge, 1, 96 - 2 * edge, '#382716aa')
+      box(c, i, edge, 1, 9, '#2218099c')
+      box(c, i, 96 - edge, 1, 6, '#ffdea795')
+    }
+    for (let i = 0; i < 120; i++) {
+      box(c, r() * 48, r() * 92, 2 + r() * 4, 2 + r() * 5, r() < 0.45 ? '#ffe9c54d' : '#2f1e0e61')
+    }
+  })
+}

@@ -30,6 +30,9 @@ export function raceSound(audio, wetness = 0) {
   const spray = wetness && layer(noise, 'bandpass', 2400, 0, 0.55)
   const scrape = layer(noise, 'bandpass', 3200, 0, 2.8)
   const ring = layer(noise, 'bandpass', 5800, 0, 16)
+  const impact = layer(noise, 'lowpass', 480, 0, 4)
+  const gravel = layer(noise, 'bandpass', 1450, 0, 1.8)
+  const tyres = layer(noise, 'bandpass', 980, 0, 18)
   noise.start()
 
   // A low buzz chopped into pulses at the rate of the painted kerb pairs.
@@ -46,13 +49,17 @@ export function raceSound(audio, wetness = 0) {
   pulse.start()
   buzz.start()
 
-  function update(speed, rpm, { scrape: contact, rumble }) {
+  function update(speed, rpm, { scrape: contact, rumble, skid, impact: hit, gravel: stones }) {
     const now = audio.currentTime
     const air = speed / 324
     engine.frequency.setTargetAtTime(130 + rpm * 160 + speed * 0.28, now, 0.04)
     wind.frequency.setTargetAtTime(350 + 1350 * air, now, 0.1)
     wind.level.setTargetAtTime(0.115 * air ** 2, now, 0.08)
     if (spray) spray.level.setTargetAtTime(wetness * (0.025 + 0.09 * air), now, 0.1)
+    impact.level.setTargetAtTime(0.75 * hit ** 2, now, 0.004)
+    gravel.level.setTargetAtTime(0.25 * stones, now, 0.012)
+    tyres.frequency.setTargetAtTime(720 + 620 * skid + 220 * air, now, 0.035)
+    tyres.level.setTargetAtTime(0.33 * skid, now, 0.022)
     scrape.frequency.setTargetAtTime(1900 + 1800 * air, now, 0.025)
     scrape.level.setTargetAtTime(0.105 * contact, now, 0.009)
     ring.level.setTargetAtTime(0.064 * contact, now, 0.018)

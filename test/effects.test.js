@@ -153,9 +153,9 @@ test('kerb rumble follows speed, decays on exit and resets with the other cues',
   steps(effects, car, 1, 12)
   assert.equal(effects.cues.rumble, 0)
   effects.step({ ...kerb, v: 40 }, 1)
-  assert.ok(Object.values(effects.cues).every((level) => level > 0))
+  assert.ok(effects.cues.rumble > 0 && effects.cues.scrape > 0 && effects.cues.flash > 0)
   effects.reset()
-  assert.deepEqual(effects.cues, { scrape: 0, flash: 0, rumble: 0 })
+  assert.ok(Object.values(effects.cues).every((level) => level === 0))
 })
 
 test('hard braking smokes both front wheels, favouring the inside tyre, then fades', () => {

@@ -68,11 +68,12 @@ export function gravel() {
   })
 }
 
-export function apex() {
+export function apex(standing = true) {
   return paint(144, 448, (c) => {
     for (let i = 0; i < 7; i++) {
       rect(c, 7, 10 + i * 60, 125, 60, i % 2 ? '#191b20' : '#fcb800')
     }
+    if (!standing) return
     for (const y of [48, 220, 392]) {
       rect(c, 43, y - 22, 82, 66, '#15192188', 24)
       rect(c, 33, y - 32, 68, 64, '#692213', 9)

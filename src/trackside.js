@@ -1,5 +1,9 @@
 import { angleDiff, mod, random } from './race.js'
 
+export const RAIL_OFFSET = 14,
+  RAIL_WIDTH = 1.15,
+  GRAVEL_START = 13.8
+
 // Road distance wraps at the timing line, including on the approach to turn one.
 export function atDistance(track, distance, offset = 0) {
   const { pts, length } = track
@@ -60,7 +64,7 @@ export function trackside(track) {
         if (p.s <= b.start || p.s >= b.end) continue
         const t = (p.s - b.start) / (b.end - b.start)
         const extra = size * Math.sin(t * Math.PI) ** 1.4
-        const d = (14 + extra) * b.side
+        const d = (RAIL_OFFSET + extra) * b.side
         const x = p.x - Math.sin(p.a) * d,
           y = p.y + Math.cos(p.a) * d
         // Leave the normal verge intact beside nearby sections of track.
